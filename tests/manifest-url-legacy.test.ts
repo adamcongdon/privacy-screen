@@ -23,6 +23,11 @@ describe('legacy manifest URLs', () => {
     }
   });
 
+  test('the old raw main-branch stable URL (never served a file) maps to the latest-release asset', () => {
+    const RAW_MAIN = 'https://raw.githubusercontent.com/adamcongdon/privacy-screen/main/release-manifest.json';
+    expect(LEGACY_MANIFEST_URLS[RAW_MAIN]).toBe(UPDATE_CANONICAL_URLS.stable);
+  });
+
   test('a custom manifest URL is left alone', () => {
     const dir = mkdtempSync(join(tmpdir(), 'ps-legacy-url-'));
     try {

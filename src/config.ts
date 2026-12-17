@@ -53,6 +53,8 @@ export const UPDATE_CANONICAL_URLS: Record<'stable' | 'beta', string> = {
  * manifest lives now. Applied on load so a saved legacy URL keeps getting updates.
  */
 export const LEGACY_MANIFEST_URLS: Record<string, string> = {
+  // Older Settings UIs saved this stable URL; no manifest was ever committed on main.
+  'https://raw.githubusercontent.com/adamcongdon/privacy-screen/main/release-manifest.json': UPDATE_CANONICAL_URLS.stable,
   'https://raw.githubusercontent.com/adamcongdon/privacy-screen/beta/release-manifest-beta.json': UPDATE_CANONICAL_URLS.beta,
 };
 

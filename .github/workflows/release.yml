@@ -440,10 +440,10 @@ jobs:
             dist/privacy-screen-darwin-x64
 
   # ---------------------------------------------------------------------------
-  # Create the GitHub Release (and commit the release-manifest-*.json).
+  # Create the GitHub Release (and, for beta, refresh the beta-channel manifest).
   # This job assembles the final (signed when enabled) binaries via artifacts,
   # (re)generates the manifest with correct hashes using --manifest-only,
-  # creates/updates the release, and pushes the manifest to the branch.
+  # creates/updates the release, and uploads the beta manifest to beta-channel.
   # It runs for both beta and stable pushes (same guard as the old combined job).
   # ---------------------------------------------------------------------------
   create-release:
@@ -464,6 +464,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
+      actions: write    # job-level block replaces the workflow one; needed to dispatch readme-sync
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -729,5 +730,5 @@ jobs:
           echo "Channel: ${{ steps.vars.outputs.channel }}"
           echo "Version (baked): ${{ steps.vars.outputs.qual_version }}"
           echo "Tag: ${{ steps.vars.outputs.tag }}"
-          echo "Manifest committed as: ${{ steps.vars.outputs.manifest_name }}"
+          echo "Manifest asset: ${{ steps.vars.outputs.manifest_name }}"
           echo "Code signing: ${{ vars.RUN_CODE_SIGNING == 'true' && 'enabled (binaries are signed+notarized where applicable)' || 'disabled (binaries are unsigned)' }}"

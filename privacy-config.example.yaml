@@ -86,14 +86,14 @@ update_channel: off
 # own fork. Must be https://.
 #
 # Stable (default for most users):
-#   https://raw.githubusercontent.com/adamcongdon/privacy-screen/main/release-manifest.json
+#   https://github.com/adamcongdon/privacy-screen/releases/latest/download/release-manifest.json
 #
 # Beta (auto beta builds + manifest when PRs land on the `beta` branch):
 #   https://github.com/adamcongdon/privacy-screen/releases/download/beta-channel/release-manifest-beta.json
 #   (set update_channel: beta when using the beta manifest)
 #
 # Branch flow: ac-build (daily) → PR to beta (deploys beta) → PR from beta to main (deploys stable)
-update_manifest_url: https://raw.githubusercontent.com/adamcongdon/privacy-screen/main/release-manifest.json
+update_manifest_url: https://github.com/adamcongdon/privacy-screen/releases/latest/download/release-manifest.json
 
 # Self-service user patterns (right-click "Tokenize selection as..." in Scrub).
 # These are literal high-priority matches. Do not edit by hand — use the UI.
