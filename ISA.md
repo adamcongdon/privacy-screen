@@ -193,6 +193,7 @@ Why: on a public repo the README is the product's promise. A dead link there rea
 - 2026-10-05: refined: split bundled ISC-9, ISC-15, ISC-37 into .1/.2 children per Splitting Test (ISAGate advisory). Parents kept as tombstones for ID stability.
 - 2026-10-05: ISC-1 fix opened as PR #226 (751 pass / 0 fail locally). ISC-1 stays open until #226 merges to `beta` and CI is green there.
 - 2026-12-17: ISC-8 OSV leg: overrides semver ^7.8.6, ws ^8.23.0, unzipper ^0.12.5 (root) and semver, ws (relay). glob GHSA-c6wh ignored to 2027-03-17: glob 14 breaks archiver-utils, and archiver runs only in exceljs's streaming writer, which src/xlsx-scrubber.ts never uses. braces GHSA-vfj7 renewed: withdrawn upstream. Local osv-scanner: no issues. Suite unchanged at 696 pass / 42 fail, the same 42 as before the change (ISC-1, PR #226).
+- 2026-12-17: Owner removed the automatic Claude Code Review workflow (`claude-code-review.yml`) from CI (PR #237). It was never part of ISC-8's required set and never a required status check. `claude.yml` and `claude-triage.yml` stay. The hook-contract tests sometimes time out at 5 s on CI runners, a flake that blocked the 12-17 beta release run; tracked separately, and it bears on ISC-8 and ISC-1.
 
 ## Learning
 
