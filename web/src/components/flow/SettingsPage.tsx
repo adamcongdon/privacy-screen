@@ -396,8 +396,8 @@ function relTime(ts: number | null): string {
 
 function sourceLabel(url: string): string {
   const u = url.trim();
-  if (u === UPDATE_CANONICAL_URLS.stable) return 'Official stable channel · main branch';
-  if (u === UPDATE_CANONICAL_URLS.beta) return 'Official beta channel · beta branch';
+  if (u === UPDATE_CANONICAL_URLS.stable) return 'Official stable channel · latest release';
+  if (u === UPDATE_CANONICAL_URLS.beta) return 'Official beta channel · beta-channel release';
   return 'Custom manifest source';
 }
 

@@ -98,3 +98,14 @@ describe('resolvePreviousReleaseTag (issue #49 - dynamic release notes)', () => 
     expect(stripAnsi(plain)).toBe(plain);
   });
 });
+
+describe('rolling beta-channel release', () => {
+  test('the beta-channel prerelease is never picked as the previous beta tag', () => {
+    const releases = [
+      { tagName: 'beta-channel', isPrerelease: true },
+      { tagName: 'v1.1.0-beta.3', isPrerelease: true },
+      { tagName: 'v1.1.0-beta.2', isPrerelease: true },
+    ];
+    expect(resolvePreviousReleaseTag(releases, 'beta', 'v1.1.0-beta.3')).toBe('v1.1.0-beta.2');
+  });
+});

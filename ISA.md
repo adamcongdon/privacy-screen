@@ -42,7 +42,7 @@ People paste customer names, IPs, hostnames, credentials, and other PII into clo
 - The LLM judge is opt-in, local-only, refuses non-loopback endpoints, and can only add to the review queue. It never mutates scrub output.
 - Auto-update is off by default (zero outbound network). When on, SHA-256 is verified before any binary swap and channel mismatches are rejected.
 - Inference runs through the user's local `claude` CLI OAuth session; no API key is stored.
-- Branch flow: `ac-build` → `beta` (auto beta prerelease) → `main` only via the guarded `promote-to-production` workflow. PRs to `main` must come from `beta` with owner approval.
+- Branch flow: `ac-build` → `beta` (auto beta prerelease) → `main` only via the guarded `scripts/promote.ts` (owner-run; no stored token). PRs to `main` must come from `beta` with owner approval.
 - Workflow actions are pinned to full commit SHAs.
 - Apache-2.0; `PRIVACY_CONFIG.yaml` and `*.db` are never committed.
 
@@ -194,6 +194,7 @@ Why: on a public repo the README is the product's promise. A dead link there rea
 - 2026-10-05: ISC-1 fix opened as PR #226 (751 pass / 0 fail locally). ISC-1 stays open until #226 merges to `beta` and CI is green there.
 - 2026-12-17: ISC-8 OSV leg: overrides semver ^7.8.6, ws ^8.23.0, unzipper ^0.12.5 (root) and semver, ws (relay). glob GHSA-c6wh ignored to 2027-03-17: glob 14 breaks archiver-utils, and archiver runs only in exceljs's streaming writer, which src/xlsx-scrubber.ts never uses. braces GHSA-vfj7 renewed: withdrawn upstream. Local osv-scanner: no issues. Suite unchanged at 696 pass / 42 fail, the same 42 as before the change (ISC-1, PR #226).
 - 2026-12-17: Owner removed the automatic Claude Code Review workflow (`claude-code-review.yml`) from CI (PR #237). It was never part of ISC-8's required set and never a required status check. `claude.yml` and `claude-triage.yml` stay. The hook-contract tests sometimes time out at 5 s on CI runners, a flake that blocked the 12-17 beta release run; tracked separately, and it bears on ISC-8 and ISC-1.
+- 2026-12-17: No personal access token in the release path (owner's call; PROMOTE_TOKEN was never set, so every beta release since 2026-11-20 failed at publish). Three changes: (1) release.yml publishes with GITHUB_TOKEN and starts readme-sync by workflow_dispatch, which GitHub always allows; (2) the beta manifest moves from an auto-merged PR into the ruleset-protected beta branch to an asset on a rolling `beta-channel` prerelease, and the app maps the old raw-branch URL to it on load (LEGACY_MANIFEST_URLS); (3) promotion is `scripts/promote.ts`, run by the owner, because only an admin may push to main. Found along the way: the update check refused every redirect, but GitHub release-download URLs always 302, so stable update checks never succeeded; it now follows hops only between GitHub release hosts. Transition owed: after the first beta-channel cut, the raw `release-manifest-beta.json` on beta gets one manual update so installed betas without the URL mapping find the new build.
 
 ## Learning
 

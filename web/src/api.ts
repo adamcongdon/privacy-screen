@@ -82,8 +82,8 @@ export type SettingsPatch = Partial<{
 
 /** Canonical manifest URLs (must stay in sync with src/config.ts). */
 export const UPDATE_CANONICAL_URLS = {
-  stable: 'https://raw.githubusercontent.com/adamcongdon/privacy-screen/main/release-manifest.json',
-  beta: 'https://raw.githubusercontent.com/adamcongdon/privacy-screen/beta/release-manifest-beta.json',
+  stable: 'https://github.com/adamcongdon/privacy-screen/releases/latest/download/release-manifest.json',
+  beta: 'https://github.com/adamcongdon/privacy-screen/releases/download/beta-channel/release-manifest-beta.json',
 } as const;
 
 export type UploadedFile = {

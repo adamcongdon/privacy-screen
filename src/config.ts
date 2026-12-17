@@ -41,10 +41,21 @@ export const UPDATE_CANONICAL_URLS: Record<'stable' | 'beta', string> = {
   // `releases/latest` always resolves to the newest non-prerelease, and the
   // release job uploads release-manifest.json as an asset — so the app reads the
   // manifest without the release job needing to commit it back to the protected
-  // main branch. Beta stays on the beta branch file (betas are prereleases, which
-  // `releases/latest` skips, and the bot can push to the unprotected beta branch).
+  // main branch. Beta reads the same file off a rolling `beta-channel` prerelease
+  // whose manifest asset every beta cut replaces (betas are prereleases, which
+  // `releases/latest` skips; the ruleset-protected beta branch needs no bot push).
   stable: 'https://github.com/adamcongdon/privacy-screen/releases/latest/download/release-manifest.json',
-  beta: 'https://raw.githubusercontent.com/adamcongdon/privacy-screen/beta/release-manifest-beta.json',
+  beta: 'https://github.com/adamcongdon/privacy-screen/releases/download/beta-channel/release-manifest-beta.json',
+};
+
+/**
+ * Manifest URLs that older builds wrote into users' configs, mapped to where the
+ * manifest lives now. Applied on load so a saved legacy URL keeps getting updates.
+ */
+export const LEGACY_MANIFEST_URLS: Record<string, string> = {
+  // Older Settings UIs saved this stable URL; no manifest was ever committed on main.
+  'https://raw.githubusercontent.com/adamcongdon/privacy-screen/main/release-manifest.json': UPDATE_CANONICAL_URLS.stable,
+  'https://raw.githubusercontent.com/adamcongdon/privacy-screen/beta/release-manifest-beta.json': UPDATE_CANONICAL_URLS.beta,
 };
 
 /**
@@ -462,7 +473,8 @@ function isUpdateChannel(v: unknown): v is UpdateChannel {
  * are full file paths — no trailing-slash normalization).
  */
 function safeManifestUrl(value: unknown, fallback: string): string {
-  return safeHttpsUrl(value, fallback, 'update_manifest_url', { stripTrailingSlash: false });
+  const url = safeHttpsUrl(value, fallback, 'update_manifest_url', { stripTrailingSlash: false });
+  return LEGACY_MANIFEST_URLS[url] ?? url;
 }
 
 /**
