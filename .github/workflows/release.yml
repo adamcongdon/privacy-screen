@@ -9,8 +9,9 @@ on:
     branches: [beta, main]
 
 permissions:
-  contents: write   # create releases + upload assets; push updated manifest back to the branch
+  contents: write   # create releases + upload assets (incl. the rolling beta-channel manifest)
   pull-requests: read
+  actions: write    # start readme-sync by workflow_dispatch (a GITHUB_TOKEN release emits no release event)
 
 # Serialize release runs per branch (#195, regression of #107). Two pushes to
 # beta in quick succession previously fired two overlapping release runs that
@@ -609,16 +610,12 @@ jobs:
 
       - name: Create GitHub Release and upload assets
         env:
-          # PAT, not GITHUB_TOKEN: a release published with the default token
-          # does NOT emit `release: published` to other workflows (GitHub's
-          # recursive-run guard), so readme-sync.yml never fired — same guard
-          # that required PROMOTE_TOKEN for the promotion push.
-          GH_TOKEN: ${{ secrets.PROMOTE_TOKEN }}
+          # The built-in token. A release it publishes emits no `release: published`
+          # event to other workflows (GitHub's recursive-run guard), so the next step
+          # starts readme-sync by workflow_dispatch, which that guard always allows.
+          # No personal access token is needed anywhere in this workflow.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::error::PROMOTE_TOKEN secret is not set — required to publish the release so downstream workflows (readme-sync) trigger. See promote-to-production.yml header for setup."
-            exit 1
-          fi
           TAG="${{ steps.vars.outputs.tag }}"
           TITLE="${{ steps.vars.outputs.release_title }}"
           PRERELEASE="${{ steps.vars.outputs.prerelease_flag }}"
@@ -657,6 +654,25 @@ jobs:
 
           echo "Release $TAG created/updated with assets."
 
+      - name: Start readme-sync for this release
+        # Replaces the `release: published` trigger the built-in token cannot fire.
+        # Best-effort: docs lag is not a failed release.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.vars.outputs.tag }}"
+          if [ -n "${{ steps.vars.outputs.prerelease_flag }}" ]; then PRE=true; else PRE=false; fi
+          gh workflow run readme-sync.yml \
+            --repo "${{ github.repository }}" \
+            --ref "${{ github.event.repository.default_branch }}" \
+            -f tag_name="$TAG" \
+            -f prerelease="$PRE" \
+            -f release_name="${{ steps.vars.outputs.release_title }}" \
+            -f release_url="https://github.com/${{ github.repository }}/releases/tag/$TAG"
+          echo "Dispatched readme-sync for $TAG (prerelease=$PRE)"
+
       - name: Attach desktop installers to the release (best-effort)
         # Installers are first-install convenience artifacts. If their packaging
         # jobs failed or were skipped, the core release (raw binaries + manifest)
@@ -680,66 +696,32 @@ jobs:
         run: |
           git checkout -- package.json || true
 
-      # Beta only (#151). The stable app reads its manifest from the latest GitHub
-      # Release asset (releases/latest/download/release-manifest.json — see
-      # src/config.ts UPDATE_CANONICAL_URLS), so stable does NOT commit the manifest
-      # back to the protected `main` branch (a push would be rejected by branch
-      # protection, and the release asset is the source of truth anyway). Beta reads
-      # its manifest from the raw beta-branch file, so beta still commits it.
-      #
-      # Via PR, not a direct push: the `require-pr-and-test` ruleset rejects direct
-      # pushes to beta (GH013), which silently froze the beta manifest at beta.57
-      # while beta.58/59 released. The PR is opened with PROMOTE_TOKEN so its
-      # required checks (test, osv-scan) actually run — a PR opened by
-      # GITHUB_TOKEN never triggers workflows — then auto-merge lands it.
-      # `[skip release]` keeps that merge from cutting another release, and the
-      # commit deliberately has no `[skip ci]`, which would skip the required checks.
-      - name: Update release manifest in repo via auto-merged PR (beta channel — raw URL consumption)
+      # Beta only (#151). Stable clients read the manifest from the latest full
+      # release asset (releases/latest/download/release-manifest.json). Beta
+      # clients read it from the rolling `beta-channel` prerelease, whose manifest
+      # asset every beta cut replaces (src/config.ts UPDATE_CANONICAL_URLS.beta).
+      # This used to be an auto-merged PR into the ruleset-protected beta branch,
+      # which needed a personal access token; a release asset needs only the
+      # built-in token. Builds that saved the old raw beta-branch URL are mapped
+      # to the new one on load (src/config.ts LEGACY_MANIFEST_URLS).
+      - name: Publish the beta manifest to the rolling beta-channel release
         if: steps.vars.outputs.channel == 'beta'
         env:
-          GH_TOKEN: ${{ secrets.PROMOTE_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::error::PROMOTE_TOKEN secret is not set — required to open the manifest PR so its required checks run."
-            exit 1
-          fi
-          BRANCH="${{ steps.vars.outputs.branch }}"
           MANIFEST_NAME="${{ steps.vars.outputs.manifest_name }}"
           TAG="${{ steps.vars.outputs.tag }}"
-          PR_BRANCH="release/manifest-${TAG}"
-          TITLE="chore(release): update ${MANIFEST_NAME} for ${TAG} [skip release]"
-
-          echo "Updating ${MANIFEST_NAME} on ${BRANCH} from dist/release-manifest.json via ${PR_BRANCH}"
-
-          # Branch from the current tip of beta, not this run's commit, so the PR
-          # is up to date for the ruleset's strict status-check policy.
-          git fetch origin "${BRANCH}"
-          git checkout -B "${PR_BRANCH}" "origin/${BRANCH}"
-          cp dist/release-manifest.json "./${MANIFEST_NAME}"
-
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          git add "${MANIFEST_NAME}"
-          if ! git commit -m "${TITLE}"; then
-            echo "No changes to ${MANIFEST_NAME} (already up to date or identical)"
-            exit 0
+          if ! gh release view beta-channel >/dev/null 2>&1; then
+            gh release create beta-channel --prerelease --latest=false \
+              --target "${GITHUB_SHA}" \
+              --title "Beta channel manifest" \
+              --notes "Rolling pointer for beta clients: its manifest asset always describes the newest beta. Not a release to download."
           fi
-
-          # An older manifest PR still open is now stale; close it so it can't
-          # land after this one and roll the manifest back.
-          gh pr list --base "${BRANCH}" --state open --json number,headRefName \
-            --jq '.[] | select(.headRefName | startswith("release/manifest-")) | .number' \
-            | while read -r OLD; do
-                gh pr close "$OLD" --delete-branch --comment "Superseded by the manifest PR for ${TAG}."
-              done
-
-          git push --force-with-lease origin "HEAD:refs/heads/${PR_BRANCH}"
-          PR_URL=$(gh pr create --base "${BRANCH}" --head "${PR_BRANCH}" --title "${TITLE}" \
-            --body "Automated: points \`${MANIFEST_NAME}\` at ${TAG} so beta clients see the update. Auto-merges once required checks pass.")
-          gh pr merge "${PR_URL}" --auto --squash --subject "${TITLE}"
-          echo "Opened ${PR_URL} with auto-merge enabled"
+          STAGE="$(mktemp -d)"
+          cp dist/release-manifest.json "${STAGE}/${MANIFEST_NAME}"
+          gh release upload beta-channel "${STAGE}/${MANIFEST_NAME}" --clobber
+          echo "beta-channel now points beta clients at ${TAG}"
 
       - name: Summary
         run: |

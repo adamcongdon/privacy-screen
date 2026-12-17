@@ -376,7 +376,7 @@ describe('checkForUpdate', () => {
   // checkForUpdate's catch returns null. We verify the contract by passing
   // an init-aware fetchImpl that asserts the option, and a throwing one
   // that simulates the redirect-error throw.
-  test('fetch is called with redirect: "error" (no cross-origin redirect follow)', async () => {
+  test('fetch is called with redirect: "manual" (hops followed only between release hosts)', async () => {
     let observedInit: RequestInit | undefined;
     const spyingFetch = (async (_url: string, init?: RequestInit) => {
       observedInit = init;
@@ -388,7 +388,7 @@ describe('checkForUpdate', () => {
       platform: 'darwin-arm64',
       fetchImpl: spyingFetch,
     });
-    expect(observedInit?.redirect).toBe('error');
+    expect(observedInit?.redirect).toBe('manual');
   });
 
   test('fetch bypasses HTTP cache so "check now" never reports a stale release', async () => {
@@ -577,5 +577,52 @@ describe('isValidReleaseRedirectTarget (issue #102)', () => {
 
   test('rejects empty hostname', () => {
     expect(isValidReleaseRedirectTarget('')).toBe(false);
+  });
+});
+
+describe('checkForUpdate — manifest redirects', () => {
+  const GH = 'https://github.com/adamcongdon/privacy-screen/releases/download/beta-channel/release-manifest-beta.json';
+  const CDN = 'https://release-assets.githubusercontent.com/github-production-release-asset/1/abc?sig=x';
+
+  function redirectingFetch(hops: Record<string, string>, body: unknown): { fetch: typeof fetch; seen: string[] } {
+    const seen: string[] = [];
+    const f = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      seen.push(url);
+      const next = hops[url];
+      if (next) return new Response(null, { status: 302, headers: { location: next } });
+      return jsonResponse(body);
+    }) as unknown as typeof fetch;
+    return { fetch: f, seen };
+  }
+
+  test('follows a GitHub release download to its CDN (the stable/beta canonical URLs always 302)', async () => {
+    const { fetch, seen } = redirectingFetch({ [GH]: CDN }, manifest());
+    const result = await checkForUpdate('1.0.0', { channel: 'stable', manifestUrl: GH, platform: 'darwin-arm64', fetchImpl: fetch });
+    expect(result?.version).toBe('1.2.3');
+    expect(seen).toEqual([GH, CDN]);
+  });
+
+  test('refuses a GitHub redirect to a non-release host', async () => {
+    const { fetch, seen } = redirectingFetch({ [GH]: 'https://evil.example/m.json' }, manifest());
+    const result = await checkForUpdate('1.0.0', { channel: 'stable', manifestUrl: GH, platform: 'darwin-arm64', fetchImpl: fetch });
+    expect(result).toBeNull();
+    expect(seen).toEqual([GH]);
+  });
+
+  test('a non-GitHub manifest host gets no redirects, even to GitHub', async () => {
+    const custom = 'https://updates.example/manifest.json';
+    const { fetch, seen } = redirectingFetch({ [custom]: GH }, manifest());
+    const result = await checkForUpdate('1.0.0', { channel: 'stable', manifestUrl: custom, platform: 'darwin-arm64', fetchImpl: fetch });
+    expect(result).toBeNull();
+    expect(seen).toEqual([custom]);
+  });
+
+  test('stops after a bounded number of hops', async () => {
+    const loop = 'https://github.com/a/b/releases/download/x/m.json';
+    const { fetch, seen } = redirectingFetch({ [loop]: loop }, manifest());
+    const result = await checkForUpdate('1.0.0', { channel: 'stable', manifestUrl: loop, platform: 'darwin-arm64', fetchImpl: fetch });
+    expect(result).toBeNull();
+    expect(seen.length).toBe(5);
   });
 });

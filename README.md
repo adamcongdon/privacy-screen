@@ -70,7 +70,7 @@ privacy-screen ships GitHub releases on two channels:
 
 | Channel | Source branch | Cadence |
 |---|---|---|
-| `stable` | `main` | Cut when a tested beta is promoted via the manual `promote-to-production` workflow |
+| `stable` | `main` | Cut when a tested beta is promoted with `bun scripts/promote.ts --push` |
 | `beta` | `beta` | Auto-built on every push (pre-release tags) |
 
 **Opt-in via `PRIVACY_CONFIG.yaml`:**
@@ -324,8 +324,8 @@ Workflows live in [`.github/workflows/`](.github/workflows/) .
 - [`ci.yml`](.github/workflows/ci.yml) — lint + test on push to ac-build / beta / main and all PRs. Also enforces two `main`-targeting rules as required status checks:
   - Only PRs **from `beta`** are allowed to target `main` (hard fail otherwise).
   - PRs to `main` require an approving review **from the repo owner** (`@adamcongdon`).
-- [`release.yml`](.github/workflows/release.yml) — **beta builds** are auto-deployed when PRs land on the `beta` branch (as GitHub prereleases, with `channel: "beta"` in the manifest and `release-manifest-beta.json` committed to the `beta` branch). **Full stable releases** cut on pushes to `main` (regular GitHub releases with `release-manifest.json` attached as a release asset). Versions are computed from existing git tags by `scripts/compute-version.ts`. Also runs VirusTotal scans on the built platform binaries (when `VT_API_KEY` secret is set).
-- [`promote-to-production.yml`](.github/workflows/promote-to-production.yml) — manual, guarded promotion of a **tested** beta to stable. Fast-forwards `main` to the chosen beta tag (default: highest) after verifying the tag has a published release and that `beta` is a superset of `main` (aborts on drift, never force-pushes); the push then triggers `release.yml` to cut the stable release. Supports `dry_run`. Requires the `PROMOTE_TOKEN` secret.
+- [`release.yml`](.github/workflows/release.yml) — **beta builds** are auto-deployed when PRs land on the `beta` branch (as GitHub prereleases, with `channel: "beta"` in the manifest, and `release-manifest-beta.json` replaced on the rolling `beta-channel` prerelease). **Full stable releases** cut on pushes to `main` (regular GitHub releases with `release-manifest.json` attached as a release asset). Versions are computed from existing git tags by `scripts/compute-version.ts`. Also runs VirusTotal scans on the built platform binaries (when `VT_API_KEY` secret is set).
+- [`scripts/promote.ts`](scripts/promote.ts) — guarded promotion of a **tested** beta to stable, run by the owner. Fast-forwards `main` to the chosen beta tag (default: highest) after verifying the tag has a published release and that `beta` is a superset of `main` (aborts on drift, never force-pushes); the owner's push then triggers `release.yml` to cut the stable release. Dry run by default; `--push` to promote. No stored token: only a repo admin may push to `main`.
 - [`gitleaks.yml`](.github/workflows/gitleaks.yml) — git history secret scan via gitleaks, configured by [`.gitleaks.toml`](.gitleaks.toml). Catches accidentally committed credentials. Fake fixtures under `tests/` are allowlisted.
 - [`semgrep.yml`](.github/workflows/semgrep.yml) — static application security testing (SAST) using Semgrep with `p/ci`, `p/security`, and `p/secrets` rule packs. Runs on push + PRs. No GitHub Advanced Security required.
 
@@ -356,14 +356,14 @@ update_manifest_url: https://github.com/adamcongdon/privacy-screen/releases/late
 - `beta`: set `update_channel: beta` and point the manifest at the `beta` branch:
   ```yaml
   update_channel: beta
-  update_manifest_url: https://raw.githubusercontent.com/adamcongdon/privacy-screen/beta/release-manifest-beta.json
+  update_manifest_url: https://github.com/adamcongdon/privacy-screen/releases/download/beta-channel/release-manifest-beta.json
   ```
   Every time a PR lands on the `beta` branch (typically merged from your primary `ac-build` branch), it triggers an automatic beta build (GitHub prerelease + updated beta manifest). Beta versions like `1.0.0-beta.54` are computed from existing git tags (`scripts/compute-version.ts` — highest `v*-beta.N` plus one) so the update check can offer newer betas.
 
 Branch flow:
 - `ac-build` — your primary day-to-day branch.
 - `beta` — the **default/integration branch**; every PR landing here auto-cuts a beta prerelease.
-- `main` — **production**. Promoted by the manual `promote-to-production` workflow, which fast-forwards `main` to a blessed beta tag (guards: the tag has a published release, and `beta` is a superset of `main`); the push then triggers the stable release. Direct PRs to `main` are restricted to `beta` as the source and require owner approval.
+- `main` — **production**. Promoted by `bun scripts/promote.ts --push`, which fast-forwards `main` to a blessed beta tag (guards: the tag has a published release, and `beta` is a superset of `main`); the push then triggers the stable release. Direct PRs to `main` are restricted to `beta` as the source and require owner approval.
 
 See `privacy-config.example.yaml` for the commented examples and [`Plans/INSTALLER.md`](Plans/INSTALLER.md) for design rationale (local-first, content-addressed, no surprises).
 

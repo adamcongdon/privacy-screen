@@ -89,7 +89,7 @@ update_channel: off
 #   https://raw.githubusercontent.com/adamcongdon/privacy-screen/main/release-manifest.json
 #
 # Beta (auto beta builds + manifest when PRs land on the `beta` branch):
-#   https://raw.githubusercontent.com/adamcongdon/privacy-screen/beta/release-manifest-beta.json
+#   https://github.com/adamcongdon/privacy-screen/releases/download/beta-channel/release-manifest-beta.json
 #   (set update_channel: beta when using the beta manifest)
 #
 # Branch flow: ac-build (daily) → PR to beta (deploys beta) → PR from beta to main (deploys stable)

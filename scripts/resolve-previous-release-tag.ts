@@ -37,6 +37,8 @@ export function stripAnsi(s: string): string {
  * Pick the newest prior release for the channel, skipping the tag being cut.
  * `releases` must be newest-first (GitHub list order).
  *
+ * Only version tags (`v<digit>…`) are considered; `beta-channel` is skipped.
+ *
  * - beta  → first prerelease whose tagName !== currentTag
  * - stable → first non-prerelease whose tagName !== currentTag
  */
@@ -49,6 +51,9 @@ export function resolvePreviousReleaseTag(
   for (const r of releases) {
     if (!r?.tagName) continue;
     if (r.tagName === currentTag) continue;
+    // Only version tags count: the rolling `beta-channel` prerelease (it carries
+    // the beta manifest) is not a version and must never become a notes base.
+    if (!/^v\d/.test(r.tagName)) continue;
     if (r.isPrerelease === wantPrerelease) return r.tagName;
   }
   return '';

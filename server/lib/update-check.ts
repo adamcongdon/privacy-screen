@@ -190,6 +190,41 @@ export function isValidReleaseAssetUrl(url: string): boolean {
   }
 }
 
+const MAX_MANIFEST_REDIRECTS = 4;
+
+/**
+ * GET a manifest, following 30x hops by hand. A hop is followed only when the
+ * URL being left and the URL being entered are both HTTPS release hosts
+ * (`isValidReleaseRedirectTarget`); any other redirect returns the 30x response
+ * unfollowed, which the caller treats as "no update". `init.redirect` must be
+ * 'manual'.
+ */
+export async function fetchManifestFollowingReleaseRedirects(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit,
+): Promise<Response> {
+  let current = url;
+  for (let hop = 0; ; hop++) {
+    const res = await fetchImpl(current, init);
+    if (res.status < 300 || res.status >= 400) return res;
+    const location = res.headers.get('location');
+    if (!location || hop >= MAX_MANIFEST_REDIRECTS) return res;
+    let from: URL;
+    let to: URL;
+    try {
+      from = new URL(current);
+      to = new URL(location, current);
+    } catch {
+      return res;
+    }
+    if (from.protocol !== 'https:' || to.protocol !== 'https:') return res;
+    if (to.username || to.password) return res;
+    if (!isValidReleaseRedirectTarget(from.hostname) || !isValidReleaseRedirectTarget(to.hostname)) return res;
+    current = to.toString();
+  }
+}
+
 /**
  * True iff `hostname` is an allowed hop for release-asset redirects.
  * Does not re-check the GitHub path prefix — CDN paths differ.
@@ -265,13 +300,14 @@ export async function checkForUpdate(
 
   let manifest: ReleaseManifest;
   try {
-    const res = await fetchImpl(opts.manifestUrl, {
+    const res = await fetchManifestFollowingReleaseRedirects(fetchImpl, opts.manifestUrl, {
       method: 'GET',
       signal: controller.signal,
-      // Manifests are static files; cross-origin redirects are never
-      // legitimate here and would let a manifest-host adversary forward
-      // the beacon to a third party. Reject 30x at the fetch layer.
-      redirect: 'error',
+      // Redirects are followed by hand, and only between GitHub release hosts:
+      // a GitHub release-download URL always 302s to its CDN, while a redirect
+      // anywhere else would let a manifest-host adversary forward the beacon to
+      // a third party. Non-GitHub manifest hosts get no redirects at all.
+      redirect: 'manual',
       // Never serve a cached manifest. A long-running app process otherwise
       // honors the manifest's Cache-Control max-age (raw.githubusercontent
       // sends max-age=300) and keeps returning the version it first fetched —
