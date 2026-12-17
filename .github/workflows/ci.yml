@@ -33,6 +33,9 @@ jobs:
       - name: Test
         run: bun test
 
+      - name: Compile check (the release build must resolve every import)
+        run: bun scripts/build-release.ts --check-compile
+
   # Enforce that the only way to land code on main is a PR from the `beta` branch.
   # Flow:
   #   - ac-build is your primary day-to-day development branch.
