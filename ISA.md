@@ -192,6 +192,7 @@ Why: on a public repo the README is the product's promise. A dead link there rea
 - 2026-10-05: Judge bar set (ISC-36) and spec-scaled tiers added (ISC-37..39) per principal: better hardware gets bigger, more accurate judge models, always opt-in to download.
 - 2026-10-05: refined: split bundled ISC-9, ISC-15, ISC-37 into .1/.2 children per Splitting Test (ISAGate advisory). Parents kept as tombstones for ID stability.
 - 2026-10-05: ISC-1 fix opened as PR #226 (751 pass / 0 fail locally). ISC-1 stays open until #226 merges to `beta` and CI is green there.
+- 2026-12-17: ISC-8 OSV leg: overrides semver ^7.8.6, ws ^8.23.0, unzipper ^0.12.5 (root) and semver, ws (relay). glob GHSA-c6wh ignored to 2027-03-17: glob 14 breaks archiver-utils, and archiver runs only in exceljs's streaming writer, which src/xlsx-scrubber.ts never uses. braces GHSA-vfj7 renewed: withdrawn upstream. Local osv-scanner: no issues. Suite unchanged at 696 pass / 42 fail, the same 42 as before the change (ISC-1, PR #226).
 
 ## Learning
 

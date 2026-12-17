@@ -2,5 +2,10 @@
 
 [[IgnoredVulns]]
 id = "GHSA-vfj7-8cjw-p6xm"
-ignoreUntil = 2026-11-04T00:00:00Z
-reason = "braces@3.0.3 stack-exhaustion DoS; no fixed version published. Dev-only: reached via tailwindcss@3 -> micromatch/fast-glob at build time, never shipped in the app or fed untrusted patterns. Revisit on expiry or move to Tailwind 4."
+ignoreUntil = 2027-03-17T00:00:00Z
+reason = "braces@3.0.3 stack-exhaustion DoS. The advisory was WITHDRAWN upstream (osv.dev, checked 2026-12-17). Dev-only anyway: tailwindcss@3 -> micromatch/fast-glob at build time, never shipped or fed untrusted patterns. Revisit on expiry or move to Tailwind 4."
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+ignoreUntil = 2027-03-17T00:00:00Z
+reason = "glob@7.2.3 absolute-ignore bypass when root/cwd contains braces; fixed only in glob 14, which archiver-utils@2/3 (via exceljs@4.4.0, the latest) cannot take. Unreachable: archiver is used only by exceljs's streaming WorkbookWriter; src/xlsx-scrubber.ts uses wb.xlsx.load/writeBuffer (jszip) and never globs. Revisit when exceljs drops archiver@5."
