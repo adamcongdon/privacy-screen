@@ -86,7 +86,37 @@ const TARGETS: Target[] = [
   },
 ];
 
+/**
+ * Modules a dependency may require at run time that the app never reaches, kept
+ * out of the compiled binary. unzipper (via exceljs) requires @aws-sdk/client-s3
+ * only inside Open.s3_v3, which privacy-screen never calls; without this the
+ * compile fails with "Could not resolve" (release run 50157333113, 2026-12-17).
+ */
+export const COMPILE_EXTERNALS = ['@aws-sdk/client-s3'];
+
+export function compileArgv(bunTarget: string, outfile: string): string[] {
+  return [
+    'bun',
+    'build',
+    '--compile',
+    `--target=${bunTarget}`,
+    ...COMPILE_EXTERNALS.flatMap((m) => ['--external', m]),
+    'server/server.ts',
+    '--outfile',
+    outfile,
+  ];
+}
+
 async function main(): Promise<void> {
+  // --check-compile: compile one target to a temp file and exit, so PR CI
+  // catches an unresolvable import before a release build does.
+  if (process.argv.includes('--check-compile')) {
+    const out = join(DIST_DIR, '.compile-check');
+    await ensureDir(DIST_DIR);
+    await runStep('check-compile', compileArgv('bun-linux-x64', out));
+    process.stdout.write('compile check passed\n');
+    return;
+  }
   process.stdout.write('--- build-release ---\n');
 
   const channel = parseChannel();
@@ -121,15 +151,7 @@ async function main(): Promise<void> {
       }
       await runStep(
         `compile ${t.manifestKey}`,
-        [
-          'bun',
-          'build',
-          '--compile',
-          `--target=${t.bunTarget}`,
-          'server/server.ts',
-          '--outfile',
-          outfile,
-        ],
+        compileArgv(t.bunTarget, outfile),
       );
     }
     // 2b. Reset the embed manifest to its committed (empty) form so the working
