@@ -14,6 +14,7 @@ import { writeFileSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { fileURLToPath } from 'node:url';
+import { spawnWithInput } from './helpers/spawn-with-input';
 
 const HOOK_PATH = fileURLToPath(new URL('../hooks/PrivacyScreen.hook.ts', import.meta.url));
 
@@ -47,17 +48,10 @@ function writeFile(mode: 'enforce' | 'observe' | 'disabled', extras = ''): void 
 }
 
 async function runHook(payload: object): Promise<HookOutput> {
-  const proc = Bun.spawn(['bun', HOOK_PATH], {
-    stdin: 'pipe',
-    stdout: 'pipe',
-    stderr: 'pipe',
-    env: { ...process.env, PRIVACY_SCREEN_CONFIG: configPath },
+  const { stdout, stderr, exitCode } = await spawnWithInput(['bun', HOOK_PATH], JSON.stringify(payload), {
+    ...process.env,
+    PRIVACY_SCREEN_CONFIG: configPath,
   });
-  proc.stdin.write(JSON.stringify(payload));
-  await proc.stdin.end();
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
-  const exitCode = await proc.exited;
 
   let parsed: unknown = null;
   if (stdout.trim()) {
@@ -68,17 +62,10 @@ async function runHook(payload: object): Promise<HookOutput> {
 
 /** Like runHook but pipes a raw string to stdin (for invalid-JSON / oversized cases). */
 async function runHookRaw(rawStdin: string): Promise<HookOutput> {
-  const proc = Bun.spawn(['bun', HOOK_PATH], {
-    stdin: 'pipe',
-    stdout: 'pipe',
-    stderr: 'pipe',
-    env: { ...process.env, PRIVACY_SCREEN_CONFIG: configPath },
+  const { stdout, stderr, exitCode } = await spawnWithInput(['bun', HOOK_PATH], rawStdin, {
+    ...process.env,
+    PRIVACY_SCREEN_CONFIG: configPath,
   });
-  proc.stdin.write(rawStdin);
-  await proc.stdin.end();
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
-  const exitCode = await proc.exited;
   let parsed: unknown = null;
   if (stdout.trim()) {
     try { parsed = JSON.parse(stdout.trim()); } catch { /* leave null */ }
@@ -373,18 +360,11 @@ describe('hook contract — modes', () => {
 
   test('PRIVACY_SCREEN_MODE env overrides config', async () => {
     writeFile('enforce');
-    const proc = Bun.spawn(['bun', HOOK_PATH], {
-      stdin: 'pipe',
-      stdout: 'pipe',
-      stderr: 'pipe',
-      env: { ...process.env, PRIVACY_SCREEN_CONFIG: configPath, PRIVACY_SCREEN_MODE: 'disabled' },
-    });
-    proc.stdin.write(
+    const { stdout } = await spawnWithInput(
+      ['bun', HOOK_PATH],
       JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: 'Server 10.1.2.3 down' }),
+      { ...process.env, PRIVACY_SCREEN_CONFIG: configPath, PRIVACY_SCREEN_MODE: 'disabled' },
     );
-    await proc.stdin.end();
-    const stdout = await new Response(proc.stdout).text();
-    await proc.exited;
     expect(stdout.trim()).toBe('');
   });
 });
@@ -394,15 +374,10 @@ describe('hook contract — modes', () => {
 describe('hook contract — error handling', () => {
   test('empty stdin → no output, exit 0', async () => {
     writeFile('enforce');
-    const proc = Bun.spawn(['bun', HOOK_PATH], {
-      stdin: 'pipe',
-      stdout: 'pipe',
-      stderr: 'pipe',
-      env: { ...process.env, PRIVACY_SCREEN_CONFIG: configPath },
+    const { stdout, exitCode: code } = await spawnWithInput(['bun', HOOK_PATH], '', {
+      ...process.env,
+      PRIVACY_SCREEN_CONFIG: configPath,
     });
-    await proc.stdin.end();
-    const stdout = await new Response(proc.stdout).text();
-    const code = await proc.exited;
     expect(code).toBe(0);
     expect(stdout.trim()).toBe('');
   });
@@ -499,18 +474,7 @@ const CLI_PATH = fileURLToPath(new URL('../cli/PrivacyScreen.ts', import.meta.ur
 async function runCliScrub(inputText: string): Promise<{exitCode: number; stdout: string; stderr: string}> {
   const home = mkdtempSync(join(tmpdir(), 'ps-cli-100-'));
   try {
-    const proc = Bun.spawn(['bun', CLI_PATH, 'scrub'], {
-      stdin: 'pipe',
-      stdout: 'pipe',
-      stderr: 'pipe',
-      env: { ...process.env, HOME: home },
-    });
-    proc.stdin.write(inputText);
-    await proc.stdin.end();
-    const stdout = await new Response(proc.stdout).text();
-    const stderr = await new Response(proc.stderr).text();
-    const exitCode = await proc.exited;
-    return { exitCode, stdout, stderr };
+    return await spawnWithInput(['bun', CLI_PATH, 'scrub'], inputText, { ...process.env, HOME: home });
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

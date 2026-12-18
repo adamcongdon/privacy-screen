@@ -17,6 +17,7 @@ import { writeFileSync, mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { fileURLToPath } from 'node:url';
+import { spawnWithInput } from './helpers/spawn-with-input';
 
 const HOOK_PATH = fileURLToPath(new URL('../hooks/PrivacyScreen.hook.ts', import.meta.url));
 
@@ -103,21 +104,11 @@ async function runHook(
   payload: object,
   env: Record<string, string>,
 ): Promise<HookOutput> {
-  const proc = Bun.spawn(['bun', HOOK_PATH], {
-    stdin: 'pipe',
-    stdout: 'pipe',
-    stderr: 'pipe',
-    env: {
+  const { stdout, stderr, exitCode } = await spawnWithInput(['bun', HOOK_PATH], JSON.stringify(payload), {
       ...process.env,
       PRIVACY_SCREEN_CONFIG: configPath,
       ...env,
-    },
-  });
-  proc.stdin.write(JSON.stringify(payload));
-  await proc.stdin.end();
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
-  const exitCode = await proc.exited;
+    });
   let parsed: unknown = null;
   if (stdout.trim()) {
     try {
