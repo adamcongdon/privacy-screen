@@ -19,6 +19,7 @@
  */
 import { FileText, Shield, AlertTriangle, X, RefreshCw, Zap, ExternalLink } from 'lucide-react';
 import { useStore } from '../../store';
+import { YOUR_DEVICE } from '../../lib/place';
 
 /** Docs URL for the Claude Code install guide. */
 const CLAUDE_INSTALL_URL = 'https://docs.claude.com/en/docs/claude-code';
@@ -59,7 +60,7 @@ export function EmptySafePlaceholder(): JSX.Element {
         </div>
         <span className="text-[13px] font-semibold text-text">Nothing to scrub yet</span>
         <span className="text-[11.5px] leading-relaxed text-text-faint">
-          Tokens will appear here as soon as you add text. Real values never leave this machine.
+          Tokens will appear here as soon as you add text. Real values never leave {YOUR_DEVICE}.
         </span>
       </div>
     </div>

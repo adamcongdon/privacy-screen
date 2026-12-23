@@ -62,6 +62,7 @@ import { deanonymize, type TokenLike } from '../../lib/deanon';
 import { getPayloadKind, pickPrimaryHtmlFile } from '../../lib/payloadKind';
 import type { Token } from '../../api';
 import type { PreviewMode, ScreenMode } from '../../store';
+import { YOUR_DEVICE } from '../../lib/place';
 import { tokenizeForRender, mergeTokenSources, type Run } from '../../lib/tokens';
 
 const DEBOUNCE_MS = 200; // matches Composer.tsx
@@ -389,7 +390,7 @@ export function ScrubSend({ mode }: { mode: ScreenMode }): JSX.Element {
             <span className="flex items-center gap-2">
               <FileText size={15} className="text-text-faint" aria-hidden="true" />
               <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-dim">
-                Your text — stays on device
+                Your text — stays on {YOUR_DEVICE}
               </span>
             </span>
             {!empty && (
@@ -794,7 +795,7 @@ export function ScrubSend({ mode }: { mode: ScreenMode }): JSX.Element {
                   ? 'Send disabled while a credential is present.'
                   : disabled
                     ? 'Raw text will leave this device.'
-                    : 'Tokens stay on this device.'}
+                    : `Tokens stay on ${YOUR_DEVICE}.`}
               </span>
               <button
                 type="button"

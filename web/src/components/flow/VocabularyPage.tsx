@@ -36,6 +36,7 @@ import type { Token, VocabRow } from '../../api';
 import { mergeTokenSources } from '../../lib/tokens';
 import { DialogHeader, ScrollableDialogBody, DialogFooter } from '../ui/DialogScroll';
 import { cn } from '../../lib/cn';
+import { OVER_LAN } from '../../lib/place';
 
 /** A unified vocab row for the table — merges the session token streams with the
  * persisted vocab list so the page shows everything the user has tokenized. */
@@ -417,7 +418,8 @@ export function VocabularyPage({ query }: { query: string }): JSX.Element {
         <div className="ps-panel flex items-start gap-2" style={{ padding: 14 }}>
           <Lock size={15} color="var(--ok)" aria-hidden="true" />
           <span className="text-[11.5px] leading-snug text-text-dim">
-            Values live only in <span className="font-mono">~/.privacy-screen</span> on this device.
+            Values live only in <span className="font-mono">~/.privacy-screen</span> on{' '}
+            {OVER_LAN ? 'the machine running this app' : 'this device'}.
           </span>
         </div>
       </aside>

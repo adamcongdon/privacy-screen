@@ -19,6 +19,7 @@
 import { Shield, Check, Lock, AlertTriangle, RefreshCw, ArrowRight } from 'lucide-react';
 import { useStore } from '../../store';
 import * as Dialog from '@radix-ui/react-dialog';
+import { OVER_LAN, YOUR_DEVICE } from '../../lib/place';
 
 /** One step in the 3-step header (Connect · Choose mode · Safety check). */
 function Step({
@@ -124,7 +125,7 @@ export function Onboarding(): JSX.Element {
                 </h1>
                 <p className="m-0 max-w-[420px] text-[13.5px] leading-relaxed text-text-dim">
                   A local privacy gate between your prompts and the cloud. Let&apos;s make sure it&apos;s
-                  ready — this stays entirely on your machine.
+                  ready — this stays entirely on {YOUR_DEVICE}.
                 </p>
               </div>
 
@@ -211,7 +212,9 @@ export function Onboarding(): JSX.Element {
                   <div className="flex flex-1 flex-col">
                     <span className="text-[13px] font-semibold text-text">No API key needed</span>
                     <span className="text-[11.5px] text-text-faint">
-                      Uses the OAuth session you already have. The server binds to 127.0.0.1 only.
+                      Uses the OAuth session you already have. {OVER_LAN
+                        ? 'This connection is encrypted and needs your passcode.'
+                        : 'The server binds to 127.0.0.1 only.'}
                     </span>
                   </div>
                   <span className="flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-[11px] font-medium text-text-dim">
