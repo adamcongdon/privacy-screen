@@ -61,6 +61,9 @@ beforeAll(async () => {
     stderr: 'pipe',
     env: {
       ...process.env,
+      // The server saves settings under $HOME; never touch the real ones.
+      HOME: workDir,
+      USERPROFILE: workDir,
       PRIVACY_SCREEN_CONFIG: configPath,
       PRIVACY_SCREEN_PORT: String(PORT),
       // Tests use x-forwarded-for headers to give each test its own rate-limit

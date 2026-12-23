@@ -51,13 +51,25 @@ export async function setNewPasscode(dir: string = lanDir()): Promise<string> {
   return passcode;
 }
 
+/**
+ * The name this machine announces on the local network. macOS keeps it apart
+ * from the host name, which can be whatever the router's DNS says.
+ */
+function localNetworkName(): string {
+  if (process.platform === 'darwin') {
+    const r = spawnSync('/usr/sbin/scutil', ['--get', 'LocalHostName'], { encoding: 'utf-8', timeout: 5_000 });
+    if (r.status === 0 && r.stdout.trim()) return `${r.stdout.trim()}.local`;
+  }
+  return `${hostname().split('.')[0]}.local`;
+}
+
 /** Host names this machine answers to: its own, plus PRIVACY_SCREEN_LAN_NAMES. */
 export function lanHostNames(): Set<string> {
   const extra = (process.env.PRIVACY_SCREEN_LAN_NAMES ?? '').split(',');
-  return new Set([hostname(), ...extra].map((n) => n.trim().toLowerCase()).filter(Boolean));
+  return new Set([localNetworkName(), hostname(), ...extra].map((n) => n.trim().toLowerCase()).filter(Boolean));
 }
 
-function lanAddresses(): string[] {
+export function lanAddresses(): string[] {
   return Object.values(networkInterfaces())
     .flatMap((list) => list ?? [])
     .filter((a) => a.family === 'IPv4' && !a.internal)
@@ -74,7 +86,12 @@ export interface LanCertificate {
 export function loadCertificate(names: Iterable<string>, dir: string = lanDir()): LanCertificate {
   const certPath = join(dir, 'cert.pem');
   const keyPath = join(dir, 'key.pem');
-  if (!existsSync(certPath) || !existsSync(keyPath) || isOursAndExpiring(certPath)) {
+  const [hasCert, hasKey] = [existsSync(certPath), existsSync(keyPath)];
+  if (hasCert !== hasKey) {
+    // Half a pair is somebody's own certificate being set up. Never write over it.
+    throw new Error(`${hasCert ? keyPath : certPath} is missing. Add it, or remove ${hasCert ? certPath : keyPath} to have a pair made.`);
+  }
+  if (!hasCert || isOursAndExpiring(certPath)) {
     ensurePrivateDir(dir);
     // openssl config values can't carry a stray comma or newline from a name.
     const sans = [...names].filter((n) => /^[a-z0-9.-]+$/.test(n) && !isIP(n)).map((n) => `DNS:${n}`);
@@ -85,7 +102,7 @@ export function loadCertificate(names: Iterable<string>, dir: string = lanDir())
       'openssl',
       [
         'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
-        '-keyout', keyPath, '-out', certPath, '-days', String(CERT_DAYS),
+        '-keyout', `${keyPath}.new`, '-out', `${certPath}.new`, '-days', String(CERT_DAYS),
         '-subj', `/CN=${CERT_NAME}`,
         '-addext', `subjectAltName=${sans.join(',')}`,
         '-addext', 'extendedKeyUsage=serverAuth',
@@ -98,7 +115,9 @@ export function loadCertificate(names: Iterable<string>, dir: string = lanDir())
           `(${(r.stderr || r.error?.message || `exit ${r.status}`).trim().split('\n').at(-1)})`,
       );
     }
-    chmodSync(keyPath, 0o600);
+    chmodSync(`${keyPath}.new`, 0o600);
+    renameSync(`${keyPath}.new`, keyPath);
+    renameSync(`${certPath}.new`, certPath);
   }
   const cert = readFileSync(certPath, 'utf-8');
   return {
@@ -110,5 +129,6 @@ export function loadCertificate(names: Iterable<string>, dir: string = lanDir())
 
 function isOursAndExpiring(certPath: string): boolean {
   const cert = new X509Certificate(readFileSync(certPath));
-  return cert.subject.includes(CERT_NAME) && Date.parse(cert.validTo) - Date.now() < RENEW_BEFORE_MS;
+  // Certificates that carry their names only as SANs have no subject at all.
+  return (cert.subject ?? '').includes(CERT_NAME) && Date.parse(cert.validTo) - Date.now() < RENEW_BEFORE_MS;
 }

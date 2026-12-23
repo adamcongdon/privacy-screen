@@ -58,10 +58,12 @@ import { loadConfig } from '../src/config';
 import { embeddedAssets } from './web-assets.generated';
 import { openBrowser } from './lib/open-browser';
 import { isAllowedOrigin, MUTATING_METHODS } from './lib/origin-policy';
+import { keepLoopbackOffProxy } from '../src/no-proxy-loopback';
 import { apiBodyLimit } from './lib/api-body-limit';
 import { createLanGate, lanEnv, refuseWritesOverLan } from './lib/lan-gate';
 import {
   LAN_DEFAULT_PORT,
+  lanAddresses,
   lanHostNames,
   loadCertificate,
   readPasscodeHash,
@@ -69,6 +71,8 @@ import {
 } from './lib/lan-setup';
 
 const PORT = Number(process.env.PRIVACY_SCREEN_PORT ?? 31338);
+keepLoopbackOffProxy();
+
 const HOST = '127.0.0.1';
 const LAN = process.env.PRIVACY_SCREEN_LAN === '1';
 const LAN_PORT = Number(process.env.PRIVACY_SCREEN_LAN_PORT ?? LAN_DEFAULT_PORT);
@@ -263,11 +267,14 @@ function startLanListener(): ReturnType<typeof Bun.serve> {
     hostname: '0.0.0.0',
     port: LAN_PORT,
     idleTimeout: IDLE_TIMEOUT_S,
+    // Bun's development mode answers /bun:info and shows source on errors,
+    // both before the gate is asked.
+    development: false,
     tls: { cert, key },
     fetch: (req, srv) => gate(req, srv.requestIP(req)?.address ?? 'unknown'),
   });
   process.stdout.write(
-    [...hostNames].map((n) => `LAN (passcode):     https://${n}:${lan.port}\n`).join('') +
+    [...hostNames, ...lanAddresses()].map((n) => `LAN (passcode):     https://${n}:${lan.port}\n`).join('') +
       `  certificate SHA-256: ${fingerprint}\n`,
   );
   return lan;

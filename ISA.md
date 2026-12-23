@@ -2,7 +2,7 @@
 project: privacy-screen
 task: "Project ISA — privacy-screen"
 phase: scoping
-progress: 0/58
+progress: 0/62
 started: 2026-10-05T00:00:00-04:00
 updated: 2026-12-23T09:20:00-05:00
 ---
@@ -78,6 +78,10 @@ Why: deterministic, explainable detection is the floor everything else stands on
 Why: the main path for anyone who isn't a Claude Code power user.
 
 - [ ] ISC-13: A fresh packaged binary launched with `--open` serves the UI at `127.0.0.1:31338` and `GET /api/health` returns `{ ok, version }`.
+- [ ] ISC-56: Text the user sends is judged even when the next draft follows at once.
+- [ ] ISC-57: Switching the judge off stops the run in progress.
+- [ ] ISC-58: When only one of `cert.pem` and `key.pem` exists, startup stops with that file untouched.
+- [ ] ISC-59: When a LAN session ends, the text being written stays on the page.
 - [ ] ISC-55: An answer whose first words take longer than 10 seconds still arrives.
 - [ ] ISC-14: Pasted text with PII shows tokenized output in the UI before send, and the payload `/api/send` passes to `claude` contains no raw value from the scrub map.
 - [ ] ISC-25: Antecedent: before send, the UI shows the exact outbound payload with every token visibly marked, so the user can confirm what leaves without reading the raw input.
@@ -214,6 +218,10 @@ Why: on a public repo the README is the product's promise. A dead link there rea
 | ISC-52 | bun-test | foreign Host and foreign Origin | 403 | `bun test tests/lan-gate.test.ts` | tests/lan-gate.test.ts |
 | ISC-53 | bun-test | signed-in POST to update and install routes | 403 | `bun test tests/lan-gate.test.ts` | tests/lan-gate.test.ts |
 | ISC-54 | manual | browser on a second machine against the hosted app | signed in, scrubbed, answered | Interceptor | server/lib/lan-gate.ts |
+| ISC-56 | bun-test | draft running, final text queued, sent, next draft queued | sent text judged | `bun test tests/judge-queue.test.ts` | tests/judge-queue.test.ts |
+| ISC-57 | bun-test | queue cleared with one run active | active run aborted | `bun test tests/judge-queue.test.ts` | tests/judge-queue.test.ts |
+| ISC-58 | bun-test | LAN folder holding only `key.pem` | throws, file unchanged | `bun test tests/lan-gate.test.ts` | tests/lan-gate.test.ts |
+| ISC-59 | manual | passcode changed while a draft is open in a browser | sign-in notice shown, draft intact | Interceptor | web/src/App.tsx |
 | ISC-55 | bun-test | stand-in `claude` silent for 12 s, through `/api/send` | answer text received | `bun test tests/lan-mode.test.ts` | tests/lan-mode.test.ts |
 | ISC-24 | bash | extract README relative links, `test -e` each | 0 missing | bash | README.md |
 
@@ -241,6 +249,7 @@ Why: on a public repo the README is the product's promise. A dead link there rea
 - 2026-12-23: Discuss round not run before this change; the owner said "let's build it and host it". The ladder and absence review this older ISA lacks stay owed.
 - 2026-12-23 (ERR-20261223-140519-2027): The judge asks Ollama for low reasoning, not none (ISC-44). With none, the golden set scored 4/6: the Arabic name and the vendor token came back as an empty list 3 times out of 3; with low, both were found 3 out of 3 and the set passed 6/6. Default budget raised from 1024 to 2048 tokens to cover the reasoning. This replaces the "when reasoning_effort is none" setting noted above.
 - 2026-12-23 (ERR-20261223-140519-2027): Privacy wording in the UI now changes over the LAN, where the browser and the host both hold real values, so "never leave this machine" would be false.
+- 2026-12-23 (ERR-20261223-140519-2027; ISC-56 to ISC-59): The max-effort review of the first commit found 15 problems; 14 are fixed here. Bun's development mode answered `/bun:info` before the gate, so the LAN listener turns it off. The first judge queue had no limit, dropped sent text as if it were a draft, and kept running after the judge was switched off; it now puts the page first, keeps the newest 20 hook runs and reads the config when a run starts. A model counts as local only when Ollama names its weights format. Requests to loopback skip any HTTP proxy, in the server and the hook. Not fixed: an ignored judge finding comes back on the next run, which predates this change. The `[::1]` refusal and the ten-file limit also predate it.
 
 ## Learning
 

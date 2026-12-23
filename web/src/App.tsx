@@ -14,6 +14,7 @@ import { XlsxColumnReview } from './components/XlsxColumnReview';
 import UpdateAvailableBanner from './components/UpdateAvailableBanner';
 import { useContextMenuShortcuts } from './lib/useContextMenu';
 import { useStore, applyTheme, readHashRoute, type ToastEntry, type Route, type ScreenMode } from './store';
+import { useSession } from './lib/session';
 import { getPayloadKind } from './lib/payloadKind';
 import { cn } from './lib/cn';
 import { useFeedbackJob } from './hooks/useFeedbackJob';
@@ -30,6 +31,7 @@ export default function App(): JSX.Element {
   const health = useStore((s) => s.health);
   const onboarded = useStore((s) => s.onboarded);
   const toasts = useStore((s) => s.toasts);
+  const signedOut = useSession((s) => s.signedOut);
   const dismissToast = useStore((s) => s.dismissToast);
   const composerText = useStore((s) => s.composerText);
   const files = useStore((s) => s.files);
@@ -168,6 +170,18 @@ export default function App(): JSX.Element {
       {/* Feedback job pill (fixed top-right) */}
       <FeedbackJobPill />
 
+      {signedOut && (
+        <div
+          role="alert"
+          className="fixed inset-x-0 top-0 z-[70] flex items-center justify-center gap-3 px-4 py-2 text-[13px] text-text"
+          style={{ background: 'var(--surface)', borderBottom: '1px solid var(--border)' }}
+        >
+          Your sign-in has ended. Your text is still here.
+          <a href="/" target="_blank" rel="noreferrer" className="font-semibold underline">
+            Sign in again
+          </a>
+        </div>
+      )}
       {/* Toast stack — z-[60] keeps toasts visible above modal dialogs (Radix Dialog content sits at z-50). */}
       <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-80 flex-col gap-2">
         {toasts.map((t) => (

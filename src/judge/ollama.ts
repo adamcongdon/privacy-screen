@@ -12,7 +12,8 @@ import { isLoopbackEndpoint } from './llm-client';
 
 export const OLLAMA_DEFAULT_ENDPOINT = 'http://127.0.0.1:11434';
 
-const LOOKUP_TIMEOUT_MS = 2_000;
+/** Long enough for an Ollama that is busy loading another model. */
+const LOOKUP_TIMEOUT_MS = 10_000;
 
 /** `name:cloud` or `name:120b-cloud` — a tag that runs on Ollama's servers. */
 export function isOllamaCloudTag(model: string): boolean {
@@ -31,6 +32,7 @@ export async function checkOllamaModel(
   endpoint: string,
   model: string,
   fetchImpl: typeof fetch = fetch,
+  timeoutMs: number = LOOKUP_TIMEOUT_MS,
 ): Promise<OllamaModelCheck> {
   if (!isLoopbackEndpoint(endpoint)) return { ok: false, reason: 'endpoint_not_loopback' };
   if (isOllamaCloudTag(model)) return { ok: false, reason: 'cloud_model' };
@@ -42,7 +44,7 @@ export async function checkOllamaModel(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model }),
-      signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (res.status === 404) return { ok: false, reason: 'model_not_installed' };
     if (!res.ok) return { ok: false, reason: 'ollama_unreachable' };
@@ -51,7 +53,10 @@ export async function checkOllamaModel(
     return { ok: false, reason: 'ollama_unreachable' };
   }
   // A cloud model copied to a local-looking name still carries its remote host.
-  const remote = info as { remote_host?: unknown; remote_model?: unknown } | null;
-  if (remote?.remote_host || remote?.remote_model) return { ok: false, reason: 'cloud_model' };
+  // Anything that doesn't name a weights format on disk is refused as well: an
+  // answer we can't read is no proof that the text would stay here.
+  const m = info as { remote_host?: unknown; remote_model?: unknown; details?: { format?: unknown } } | null;
+  const local = typeof m?.details?.format === 'string' && m.details.format !== '';
+  if (m?.remote_host || m?.remote_model || !local) return { ok: false, reason: 'cloud_model' };
   return { ok: true };
 }

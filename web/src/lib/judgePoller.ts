@@ -13,7 +13,7 @@ export const MAX_FAILED_POLLS = 15;
 export interface JudgePollerDeps<S extends { activeRequests: number }> {
   status: () => Promise<S>;
   onStatus: (status: S) => void;
-  onFinished: () => void;
+  onFinished: (status: S) => void;
   onServerGone: () => void;
   every?: (fn: () => void, ms: number) => () => void;
 }
@@ -48,7 +48,7 @@ export function createJudgePoller<S extends { activeRequests: number }>(
           (status) => {
             failed = 0;
             deps.onStatus(status);
-            if (status.activeRequests === 0) end(deps.onFinished);
+            if (status.activeRequests === 0) end(() => deps.onFinished(status));
           },
           () => {
             failed++;

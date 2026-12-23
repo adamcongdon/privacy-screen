@@ -6,6 +6,8 @@
  * holds. No CORS surprises, no hardcoded hosts.
  */
 
+import { noteResponse } from './lib/session';
+
 export type Token = {
   realValue: string;
   token: string;
@@ -201,6 +203,7 @@ class ApiError extends Error {
 }
 
 async function json<T>(res: Response): Promise<T> {
+  noteResponse(res.status);
   const text = await res.text();
   let parsed: unknown = null;
   if (text) {
@@ -211,8 +214,6 @@ async function json<T>(res: Response): Promise<T> {
     }
   }
   if (!res.ok) {
-    // Only the LAN gate answers 401: the session ended, so show its sign-in page.
-    if (res.status === 401) globalThis.location?.reload();
     const msg =
       (parsed && typeof parsed === 'object' && 'error' in parsed
         ? String((parsed as { error: unknown }).error)
@@ -564,9 +565,9 @@ export const api = {
 
   // Fire-and-forget: sends scrubbed text to the LLM judge for secondary PII
   // validation. Never awaited — the judge is out-of-band and best-effort.
-  // The server drops a waiting 'web-preview' run when a newer one arrives;
-  // 'web-upload' runs are always kept.
-  judgePost(scrubbed: string, tokens: Token[], source: 'web-preview' | 'web-upload'): void {
+  // The server drops a 'web-preview' run when a newer one arrives; text that was
+  // uploaded or sent is always judged.
+  judgePost(scrubbed: string, tokens: Token[], source: 'web-preview' | 'web-upload' | 'web-send'): void {
     const tokenMap = {
       v: 1,
       entries: tokens.map((t) => ({ token: t.token, real: t.realValue })),
@@ -618,6 +619,8 @@ export type JudgeStatus = {
   }>;
   process: { state: string; detail: string | null };
   activeRequests: number;
+  /** The newest finished run ended without judging its text. */
+  lastRunFailed: boolean;
   install: {
     active: boolean;
     modelName: string | null;
@@ -632,7 +635,8 @@ export type JudgeStatus = {
 
 export const judgeApi = {
   async status(): Promise<JudgeStatus> {
-    return json(await fetch('/api/judge-control/status'));
+    // The timeout makes a hung request count as "no answer" to the poller.
+    return json(await fetch('/api/judge-control/status', { signal: AbortSignal.timeout(5_000) }));
   },
   async setEnabled(enabled: boolean): Promise<{ ok: boolean }> {
     const res = await fetch('/api/judge-control/enable', {

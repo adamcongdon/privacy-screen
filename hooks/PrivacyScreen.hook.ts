@@ -28,6 +28,9 @@ import { scrubText, scrubToolInput, type MintedToken } from '../src/scrubber';
 import { loadConfig, type PrivacyConfig } from '../src/config';
 import { mkCredential } from '../src/patterns';
 import { resolveJudgeEndpoint } from './lib/judge-endpoint';
+import { keepLoopbackOffProxy } from '../src/no-proxy-loopback';
+
+keepLoopbackOffProxy();
 
 /** True if raw text contains anything matching the credential regex. */
 function rawHasCredential(text: string): boolean {

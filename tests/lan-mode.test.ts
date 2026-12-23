@@ -99,6 +99,11 @@ describe.skipIf(process.platform === 'win32')('LAN mode', () => {
     const plain = await fetch(`http://127.0.0.1:${lanPort}/api/health`).then((r) => r.text(), () => '');
     expect(plain).not.toContain('version');
     expect((await lanFetch(`${base}/api/vocab`)).status).toBe(401);
+    // Bun's development mode answers this one itself, before the gate.
+    expect((await lanFetch(`${base}/bun:info`)).status).toBe(401);
+    const odd = await (await lanFetch(`${base}/`, { headers: { host: '1.2.3.4:99999' } })).text();
+    expect(odd.length).toBeLessThan(500);
+    expect(odd).not.toContain('lan-gate');
     expect(await (await lanFetch(base)).text()).toContain('name="passcode"');
 
     const signedIn = await lanFetch(`${base}/lan/sign-in`, {

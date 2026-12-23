@@ -1,11 +1,12 @@
 /** The sign-in gate in front of LAN requests (ISA ISC-49 to ISC-53). */
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { Hono } from 'hono';
 import { createLanGate, lanEnv, refuseWritesOverLan, type LanGate } from '../server/lib/lan-gate';
-import { readPasscodeHash, setNewPasscode } from '../server/lib/lan-setup';
+import { keepLoopbackOffProxy } from '../src/no-proxy-loopback';
+import { loadCertificate, readPasscodeHash, setNewPasscode } from '../server/lib/lan-setup';
 
 const HOST = 'studio.local:31443';
 const BASE = `https://${HOST}`;
@@ -119,6 +120,50 @@ test.each(['/api/update/download', '/api/update/apply', '/api/judge-control/inst
     expect((await gate(req(path, { method: 'POST', headers }), 'x')).status).toBe(403);
     expect((await gate(req('/api/update/status', { headers }), 'x')).status).toBe(200);
   });
+
+test('real values are never cached, and an unparseable Host is a plain 400', async () => {
+  const headers = { cookie: await cookie() };
+  expect((await gate(req('/api/vocab', { headers }), 'x')).headers.get('cache-control')).toBe('no-store');
+  const bad = { url: 'https://1.2.3.4:99999/', method: 'GET', headers: new Headers({ host: '1.2.3.4:99999' }) } as unknown as Request;
+  expect((await gate(bad, 'x')).status).toBe(400);
+});
+
+describe('certificate', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ps-cert-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const cert = join(dir, 'cert.pem');
+  const key = join(dir, 'key.pem');
+
+  test('half a pair stops startup and is left untouched', () => {
+    writeFileSync(key, 'their only copy');
+    expect(() => loadCertificate(['studio.local'], dir)).toThrow('cert.pem is missing');
+    expect(readFileSync(key, 'utf-8')).toBe('their only copy');
+    expect(readdirSync(dir)).toEqual(['key.pem']);
+    unlinkSync(key);
+  });
+  test('a certificate without a subject is used as it is', () => {
+    const r = Bun.spawnSync(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
+      '-days', '2', '-subj', '/', '-addext', 'subjectAltName=DNS:studio.local']);
+    expect(r.exitCode).toBe(0);
+    const before = readFileSync(cert, 'utf-8');
+    expect(loadCertificate(['studio.local'], dir).cert).toBe(before);
+    unlinkSync(cert);
+    unlinkSync(key);
+  });
+  test('our own pair is made once and then reused', () => {
+    const first = loadCertificate(['studio.local'], dir);
+    expect(readdirSync(dir).sort()).toEqual(['cert.pem', 'key.pem']);
+    if (process.platform !== 'win32') expect(statSync(key).mode & 0o777).toBe(0o600);
+    expect(loadCertificate(['studio.local'], dir).fingerprint).toBe(first.fingerprint);
+  });
+});
+
+test('judge and hook requests to this machine never go through a proxy', () => {
+  const env: Record<string, string | undefined> = { NO_PROXY: 'corp.example' };
+  keepLoopbackOffProxy(env);
+  expect(env.NO_PROXY).toBe('corp.example,127.0.0.1,localhost,::1');
+  expect(env.no_proxy).toBe(env.NO_PROXY);
+});
 
 describe('stored passcode', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ps-lan-'));

@@ -66,10 +66,13 @@ export function createLanGate(opts: LanGateOptions): LanGate {
   let verifying: Promise<unknown> = Promise.resolve();
 
   const signedIn = (req: Request): boolean => {
+    const hash = opts.passcodeHash();
     const token = cookieValue(req.headers.get('cookie'), COOKIE);
     const session = token ? sessions.get(token) : undefined;
     if (!token || !session) return false;
-    if (session.expires > now() && session.hash === opts.passcodeHash()) return true;
+    // No readable hash: refuse, but keep the session for when it is back.
+    if (hash === null) return false;
+    if (session.expires > now() && session.hash === hash) return true;
     sessions.delete(token);
     return false;
   };
@@ -123,6 +126,8 @@ export function createLanGate(opts: LanGateOptions): LanGate {
       }
     }
 
+    // A Host such as `1.2.3.4:99999` passes the check above and is still no URL.
+    if (!URL.canParse(req.url)) return refuse(400, 'bad request');
     const { pathname } = new URL(req.url);
     if (pathname === SIGN_IN_PATH && req.method === 'POST') return signIn(req, ip);
     if (!signedIn(req)) {
@@ -131,7 +136,10 @@ export function createLanGate(opts: LanGateOptions): LanGate {
     if (pathname === SIGN_IN_PATH) {
       return new Response(null, { status: 303, headers: { location: '/' } });
     }
-    return opts.app(req, { lan: true, ip });
+    const res = await opts.app(req, { lan: true, ip });
+    // Real values must not stay behind in another device's browser cache.
+    if (pathname.startsWith('/api/')) res.headers.set('cache-control', 'no-store');
+    return res;
   };
 }
 

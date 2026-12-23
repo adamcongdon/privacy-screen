@@ -16,6 +16,13 @@ export interface LlmCompletionRequest {
   user: string;
   maxTokens: number;
   timeoutMs: number;
+  /** Cancels the request before its timeout. */
+  signal?: AbortSignal;
+}
+
+function requestSignal(req: LlmCompletionRequest): AbortSignal {
+  const timeout = AbortSignal.timeout(req.timeoutMs);
+  return req.signal ? AbortSignal.any([timeout, req.signal]) : timeout;
 }
 
 /** Minimal completion interface. Returns the raw JSON string from the model. */
@@ -117,7 +124,7 @@ export class LlamaServerClient implements LlmClient {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(attemptBody),
-      signal: AbortSignal.timeout(req.timeoutMs),
+      signal: requestSignal(req),
     });
 
     if (!res.ok && (res.status === 400 || res.status === 422)) {
@@ -129,7 +136,7 @@ export class LlamaServerClient implements LlmClient {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(attemptBody),
-        signal: AbortSignal.timeout(req.timeoutMs),
+        signal: requestSignal(req),
       });
     }
 

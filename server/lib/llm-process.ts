@@ -63,6 +63,10 @@ const SPAWN_RETRY_LIMIT = 10;
 // clean slate without restarting the process.
 let state: LlmProcessState = { kind: 'idle' };
 let proc: SpawnHandle | null = null;
+/** The settings `state` was reached with. Different settings start over. */
+let stateKey: string | null = null;
+/** Goes up on every shutdown, so a startup that was overtaken can't publish its result. */
+let generation = 0;
 let idleTimer: ScheduleHandle | null = null;
 let deps: Required<LlmProcessDeps> = defaultDeps();
 let stderrLoggedOnce = new Set<string>();
@@ -96,6 +100,8 @@ export function configureLlmProcess(overrides?: LlmProcessDeps): void {
     idleTimer = null;
   }
   proc = null;
+  stateKey = null;
+  generation++;
   state = { kind: 'idle' };
   stderrLoggedOnce = new Set<string>();
   const base = defaultDeps();
@@ -122,11 +128,18 @@ export function getLlmProcessState(): LlmProcessState {
  *   - `cfg.model_path` is null (state: disabled, reason: 'model_path_missing')
  *   - model file does not exist (state: failed, reason: 'model_file_missing')
  *   - subprocess failed to come up within 30 s (state: failed)
- * Subsequent calls in 'failed' or 'disabled' states return null without retrying.
+ * For llama-server, subsequent calls in 'failed' or 'disabled' states return null
+ * without retrying until the settings change.
  */
 export async function getLlmClient(
   cfg: LlmValidateConfig,
 ): Promise<LlmClient | null> {
+  const key = JSON.stringify([cfg.enabled, cfg.runtime, cfg.endpoint, cfg.model, cfg.model_path]);
+  if (stateKey !== null && stateKey !== key) {
+    stateKey = key;
+    await shutdownLlmProcess();
+  }
+  stateKey = key;
   if (!cfg.enabled) {
     state = { kind: 'disabled', reason: 'enabled_false' };
     return null;
@@ -195,6 +208,7 @@ export async function shutdownLlmProcess(): Promise<void> {
   }
   const handle = proc;
   proc = null;
+  generation++;
   state = { kind: 'idle' };
   if (handle) {
     try {
@@ -221,7 +235,9 @@ async function getOllamaClient(cfg: LlmValidateConfig): Promise<LlmClient | null
     state = { kind: 'disabled', reason: 'model_missing' };
     return null;
   }
+  const started = generation;
   const check = await checkOllamaModel(endpoint, cfg.model, deps.fetchImpl);
+  if (started !== generation) return null;
   if (!check.ok) {
     state = { kind: 'failed', reason: check.reason };
     logOnce(
@@ -237,6 +253,7 @@ async function getOllamaClient(cfg: LlmValidateConfig): Promise<LlmClient | null
 
 /** Spawn llama-server and poll /health until ready or 30s timeout. */
 async function startSubprocess(modelPath: string): Promise<LlmClient | null> {
+  const started = generation;
   let lastError: string = 'unknown';
   for (let attempt = 0; attempt < SPAWN_RETRY_LIMIT; attempt++) {
     const port = deps.pickPort();
@@ -265,7 +282,9 @@ async function startSubprocess(modelPath: string): Promise<LlmClient | null> {
 
     proc = handle;
 
-    const healthy = await pollHealth(port);
+    const healthy = await pollHealth(port, () => started !== generation);
+    // Shut down or reconfigured while starting; that already killed the process.
+    if (started !== generation) return null;
     if (healthy) {
       const endpoint = `http://127.0.0.1:${port}`;
       const client = new LlamaServerClient({
@@ -304,9 +323,9 @@ async function startSubprocess(modelPath: string): Promise<LlmClient | null> {
 }
 
 /** Poll `GET /health` every 500ms up to 30s. Any 2xx counts as ready. */
-async function pollHealth(port: number): Promise<boolean> {
+async function pollHealth(port: number, cancelled: () => boolean): Promise<boolean> {
   const start = deps.now();
-  while (deps.now() - start < HEALTH_POLL_TIMEOUT_MS) {
+  while (!cancelled() && deps.now() - start < HEALTH_POLL_TIMEOUT_MS) {
     try {
       const res = await deps.fetchImpl(`http://127.0.0.1:${port}/health`, {
         signal: AbortSignal.timeout(HEALTH_FETCH_TIMEOUT_MS),

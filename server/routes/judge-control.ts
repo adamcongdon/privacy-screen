@@ -22,7 +22,7 @@ import { loadConfig, type LlmValidateConfig } from '../../src/config';
 import { patchLlmValidate } from '../lib/config-writer';
 import { getLlmProcessState } from '../lib/llm-process';
 import { MODELS } from '../../cli/install-judge';
-import { getActiveJudgeRequests } from '../lib/judge-queue';
+import { clearJudgeQueue, getActiveJudgeRequests, lastJudgeRunFailed } from '../lib/judge-queue';
 import { checkOllamaModel, OLLAMA_DEFAULT_ENDPOINT, type OllamaModelCheck } from '../../src/judge/ollama';
 
 export const judgeControlRoute = new Hono();
@@ -87,9 +87,12 @@ const OLLAMA_PROBLEMS: Record<Extract<OllamaModelCheck, { ok: false }>['reason']
   model_not_installed: 'This model is not installed in Ollama.',
 };
 
+/** The page polls /status, so it gets a quick answer rather than a patient one. */
+const STATUS_LOOKUP_MS = 2_000;
+
 async function ollamaProblem(cfg: LlmValidateConfig): Promise<string | null> {
   if (cfg.model === null) return OLLAMA_PROBLEMS.model_missing;
-  const check = await checkOllamaModel(cfg.endpoint ?? OLLAMA_DEFAULT_ENDPOINT, cfg.model);
+  const check = await checkOllamaModel(cfg.endpoint ?? OLLAMA_DEFAULT_ENDPOINT, cfg.model, fetch, STATUS_LOOKUP_MS);
   return check.ok ? null : OLLAMA_PROBLEMS[check.reason];
 }
 
@@ -125,6 +128,7 @@ judgeControlRoute.get('/status', async (c) => {
     })),
     process: { state: fsm.kind, detail: fsm.kind === 'failed' || fsm.kind === 'disabled' ? fsm.reason : null },
     activeRequests: getActiveJudgeRequests(),
+    lastRunFailed: lastJudgeRunFailed(),
     install: installState,
   });
 });
@@ -153,6 +157,7 @@ judgeControlRoute.post('/enable', async (c) => {
   }
   try {
     const next = patchLlmValidate({ enabled: body.enabled });
+    if (!body.enabled) clearJudgeQueue();
     return c.json({ ok: true, config: next.llm_validate });
   } catch (err) {
     return c.json(

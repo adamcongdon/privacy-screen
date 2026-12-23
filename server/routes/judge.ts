@@ -28,12 +28,12 @@
 import { Hono } from 'hono';
 import { loadConfig } from '../../src/config';
 import { ScrubMap } from '../../src/scrub-map';
-import { runJudge } from '../../src/judge/judge';
+import { maskTokens, runJudge } from '../../src/judge/judge';
 import { MockLlmClient, type LlmClient } from '../../src/judge/llm-client';
 import { getVocab } from '../lib/vocab-store';
 import { getLlmClient } from '../lib/llm-process';
 import { rateLimited, getClientIp } from '../lib/rate-limit';
-import { enqueueJudgeRun } from '../lib/judge-queue';
+import { enqueueJudgeRun, wasJudgedLately, type JudgePriority } from '../lib/judge-queue';
 
 /**
  * Inbound POST body for `/api/judge/sync` — the synchronous variant used by
@@ -51,8 +51,12 @@ const BODY_BYTE_LIMIT = 256 * 1024;
 const SCRUBBED_TEXT_LIMIT = 200_000;
 /** Width of the surrounding-context snippet around each suspicious span. */
 const SURROUNDING_WINDOW = 40;
-/** `sourceEvent` the web UI sends for its live preview, as opposed to an upload. */
-const PREVIEW_SOURCE = 'web-preview';
+/** What the web UI sends as `sourceEvent`. Anything else comes from the Claude Code hook. */
+const PRIORITY_BY_SOURCE: Record<string, JudgePriority> = {
+  'web-preview': 'page',
+  'web-send': 'page',
+  'web-upload': 'upload',
+};
 /** Max spans returned per call (also communicated to the model). */
 const MAX_SPANS = 16;
 
@@ -115,11 +119,18 @@ judgeRoute.post('/', async (c) => {
     sourceEvent: body.sourceEvent,
   };
 
-  // Runs after we've returned 202. A newer preview replaces one still waiting.
-  enqueueJudgeRun(
-    () => runJudgeAndPersist(validated, tokenMap, cfg.llm_validate),
-    validated.sourceEvent === PREVIEW_SOURCE ? `${PREVIEW_SOURCE}:${getClientIp(c)}` : null,
-  );
+  // Runs after we've returned 202. The id covers what the model would see, so
+  // sent text matches its own last preview even if token numbers changed.
+  const id = `${getClientIp(c)}:${Bun.hash(maskTokens(validated.scrubbed))}`;
+  if (validated.sourceEvent === 'web-send' && wasJudgedLately(id)) {
+    return c.json({ status: 'already judged' }, 200);
+  }
+  enqueueJudgeRun({
+    id,
+    priority: PRIORITY_BY_SOURCE[validated.sourceEvent] ?? 'hook',
+    replaceKey: validated.sourceEvent === 'web-preview' ? `preview:${getClientIp(c)}` : null,
+    run: (signal) => runJudgeAndPersist(validated, tokenMap, signal),
+  });
 
   return c.json({ status: 'accepted' }, 202);
 });
@@ -214,15 +225,22 @@ judgeRoute.post('/sync', async (c) => {
   }
 });
 
-/** Actual judge invocation + review_queue write. Failures are logged + swallowed. */
+/**
+ * Actual judge invocation + review_queue write. Failures are logged + swallowed.
+ * Reads the config when it runs, not when it was queued, so switching the judge
+ * off or changing the model applies to runs that were already waiting.
+ * Resolves true when the whole text was judged.
+ */
 async function runJudgeAndPersist(
   body: JudgeRequestBody,
   tokenMap: ScrubMap,
-  llmCfg: import('../../src/config').LlmValidateConfig,
-): Promise<void> {
+  signal: AbortSignal,
+): Promise<boolean> {
   try {
+    const llmCfg = loadConfig().llm_validate;
+    if (!llmCfg.enabled) return false;
     const client = await acquireClient(llmCfg);
-    if (!client) return;
+    if (!client) return false;
 
     const result = await runJudge(body.scrubbed, tokenMap, {
       client,
@@ -230,6 +248,7 @@ async function runJudgeAndPersist(
       maxTokens: llmCfg.max_tokens,
       maxSpans: MAX_SPANS,
       minConfidence: llmCfg.min_confidence,
+      signal,
     });
 
     const vocab = getVocab();
@@ -255,10 +274,12 @@ async function runJudgeAndPersist(
     process.stderr.write(
       `[privacy-screen] judge.completed: ${result.spans.length} spans\n`,
     );
+    return result.errorReason === null || result.errorReason === 'input_too_short';
   } catch (err) {
     process.stderr.write(
       `[privacy-screen] judge.failed: ${errMessage(err)}\n`,
     );
+    return false;
   }
 }
 

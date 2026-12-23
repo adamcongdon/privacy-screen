@@ -59,6 +59,8 @@ export interface JudgeOptions {
   maxSpans: number;
   /** Spans below this confidence are dropped. */
   minConfidence: number;
+  /** Stops the run early; `errorReason` is then 'aborted'. */
+  signal?: AbortSignal;
 }
 
 /** Result of a judge run. `errorReason` is null on success. */
@@ -88,6 +90,14 @@ const MAX_CHUNK_CHARS = 1800;
  */
 const CHUNK_OVERLAP_CHARS = 150;
 
+/** After this many chunks in a row fail, the model is not going to answer the rest. */
+const MAX_FAILED_IN_A_ROW = 2;
+
+/** The text as the model sees it: scrubber tokens become a neutral placeholder. */
+export function maskTokens(scrubbed: string): string {
+  return scrubbed.replace(SCRUB_TOKEN_RE, NEUTRAL_PLACEHOLDER);
+}
+
 /**
  * Run the judge against `scrubbed`. Long inputs are split into chunks so each
  * fits within the model's max_tokens budget. Never throws — failures collapse
@@ -102,20 +112,27 @@ export async function runJudge(
     return { spans: [], errorReason: 'input_too_short', chunksTotal: 0, chunksFailed: 0 };
   }
 
-  const masked = scrubbed.replace(SCRUB_TOKEN_RE, NEUTRAL_PLACEHOLDER);
-  const chunks = chunkText(masked, MAX_CHUNK_CHARS);
+  const chunks = chunkText(maskTokens(scrubbed), MAX_CHUNK_CHARS);
 
   const spans: SuspiciousSpan[] = [];
   const seen = new Set<string>();
   let lastError: string | null = null;
   let chunksFailed = 0;
+  let failedInARow = 0;
 
   for (const chunk of chunks) {
-    if (spans.length >= opts.maxSpans) break;
+    if (spans.length >= opts.maxSpans || failedInARow >= MAX_FAILED_IN_A_ROW) break;
     const result = await runChunk(chunk, tokenMap, opts, seen, spans);
+    if (opts.signal?.aborted) {
+      lastError = 'aborted';
+      break;
+    }
     if (result.errorReason) {
       lastError = result.errorReason;
       chunksFailed++;
+      failedInARow++;
+    } else {
+      failedInARow = 0;
     }
   }
 
@@ -145,6 +162,7 @@ async function runChunk(
       user,
       maxTokens: opts.maxTokens,
       timeoutMs: opts.timeoutMs,
+      signal: opts.signal,
     });
   } catch (err) {
     // Distinct taxonomy per JDG-05: llm_failed: for transport / client / timeout / network

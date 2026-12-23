@@ -12,11 +12,14 @@ const cfg = (o: Partial<LlmValidateConfig> = {}): LlmValidateConfig => ({
   endpoint: null, max_tokens: 1024, timeout_ms: 1000, min_confidence: 0.6, ...o,
 });
 
+/** What Ollama says about a model whose weights are on this disk. */
+const LOCAL = { details: { format: 'gguf' } };
+
 type Call = { url: string; body: Record<string, unknown> };
 function fakeOllama(show: unknown, showStatus = 200): { calls: Call[]; fetch: typeof fetch } {
   const calls: Call[] = [];
   const impl = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+    calls.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : {} });
     return String(url).endsWith('/api/show')
       ? Response.json(show, { status: showStatus })
       : Response.json({ choices: [{ message: { content: '{"suspicious_spans":[]}' } }] });
@@ -28,7 +31,7 @@ afterEach(() => configureLlmProcess());
 
 describe('ollama judge runtime', () => {
   test('runs on the named model with no GGUF path and no subprocess', async () => {
-    const o = fakeOllama({ capabilities: ['completion'] });
+    const o = fakeOllama(LOCAL);
     configureLlmProcess({ fetchImpl: o.fetch, spawn: () => { throw new Error('must not spawn'); } });
     const client = await getLlmClient(cfg());
     await client!.complete({ system: 's', user: 'u', maxTokens: 9, timeoutMs: 1000 });
@@ -40,7 +43,7 @@ describe('ollama judge runtime', () => {
   });
 
   test('a changed model name takes effect on the next call', async () => {
-    const o = fakeOllama({});
+    const o = fakeOllama(LOCAL);
     configureLlmProcess({ fetchImpl: o.fetch });
     await getLlmClient(cfg());
     const client = await getLlmClient(cfg({ model: 'other:7b' }));
@@ -49,9 +52,35 @@ describe('ollama judge runtime', () => {
   });
 
   test('a missing model fails, then recovers once it is installed', async () => {
-    configureLlmProcess({ fetchImpl: fakeOllama({ error: 'not found' }, 404).fetch });
+    let installed = false;
+    configureLlmProcess({
+      fetchImpl: (async () => (installed ? Response.json(LOCAL) : Response.json({}, { status: 404 }))) as unknown as typeof fetch,
+    });
     expect(await getLlmClient(cfg())).toBeNull();
     expect(getLlmProcessState()).toEqual({ kind: 'failed', reason: 'model_not_installed' });
+    installed = true;
+    expect(await getLlmClient(cfg())).not.toBeNull();
+  });
+
+  test('switching runtime sends no more text to the old one, in either direction', async () => {
+    const o = fakeOllama(LOCAL);
+    let killed = 0;
+    configureLlmProcess({
+      fetchImpl: o.fetch,
+      spawn: () => ({ pid: 1, kill: () => { killed++; }, exited: Promise.resolve() }),
+      schedule: () => ({ cancel: () => {} }),
+      pickPort: () => 50_001,
+    });
+    await getLlmClient(cfg());
+    const llama = cfg({ runtime: 'llama-server', model: null, model_path: import.meta.path });
+    await (await getLlmClient(llama))!.complete({ system: 's', user: 'u', maxTokens: 9, timeoutMs: 1000 });
+    expect(o.calls.at(-1)!.url).toStartWith('http://127.0.0.1:50001/');
+    await getLlmClient(cfg());
+    expect(killed).toBe(1);
+  });
+
+  test.each([{}, null, { error: 'x' }, { details: { format: '' } }])('refuses %p: no proof the model runs here', async (reply) => {
+    expect(await checkOllamaModel('http://127.0.0.1:11434', 'm', fakeOllama(reply).fetch)).toEqual({ ok: false, reason: 'cloud_model' });
   });
 
   test.each(['gpt-oss:120b-cloud', 'kimi-k2.5:cloud', 'x:CLOUD'])('refuses cloud tag %s without a request', async (model) => {
@@ -63,7 +92,7 @@ describe('ollama judge runtime', () => {
   });
 
   test('refuses a cloud model copied to a local-looking name, sending no text', async () => {
-    const o = fakeOllama({ remote_host: 'https://ollama.com:443', remote_model: 'gpt-oss:120b' });
+    const o = fakeOllama({ ...LOCAL, remote_host: 'https://ollama.com:443', remote_model: 'gpt-oss:120b' });
     configureLlmProcess({ fetchImpl: o.fetch });
     expect(await getLlmClient(cfg({ model: 'innocent:latest' }))).toBeNull();
     expect(o.calls.map((c) => c.url)).toEqual(['http://127.0.0.1:11434/api/show']);

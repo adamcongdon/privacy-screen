@@ -489,6 +489,8 @@ function fileChipFromUploaded(u: UploadedFile, id: string): FileChip {
   };
 }
 
+let judgeFailureShown = false;
+
 export const useStore = create<State>((set, get) => {
   // Watch background judge runs; clear isJudging and refresh the review queue
   // when the last one finishes.
@@ -500,8 +502,13 @@ export const useStore = create<State>((set, get) => {
         set({ judgeStatus: status });
       }
     },
-    onFinished: () => {
+    onFinished: (status) => {
       set({ isJudging: false });
+      // Say it once per outage, not after every pause in typing.
+      if (status.lastRunFailed && !judgeFailureShown) {
+        get().pushToast('error', `The judge could not check your text. ${status.ollama_problem ?? ''}`.trim());
+      }
+      judgeFailureShown = status.lastRunFailed;
       void get().refreshReview();
     },
     onServerGone: () => set({ isJudging: false }),
@@ -1302,6 +1309,12 @@ export const useStore = create<State>((set, get) => {
       hasCredentials: false,
       credentialSnippets: [],
     }));
+
+    if (!bypass && scrubbedPayload.length >= MIN_JUDGE_PAYLOAD) {
+      api.judgePost(scrubbedPayload, mintedTokens, 'web-send');
+      set({ isJudging: true });
+      startJudgePoller();
+    }
 
     // Step 3: open SSE.
     activeAbort = new AbortController();
