@@ -39,7 +39,7 @@ function newJudgeOpts(): Parameters<typeof runJudge>[2] {
     client: new LlamaServerClient({ endpoint: ENDPOINT, model: MODEL }),
     // Generous for slow Macs and a cold model; a large Ollama model gets its runtime defaults.
     timeoutMs: MODEL ? 120_000 : 30_000,
-    maxTokens: MODEL ? 1024 : 256,
+    maxTokens: MODEL ? 2048 : 256,
     maxSpans: 16,
     minConfidence: 0.4, // lower floor than production — we want to see what the model emits
   };

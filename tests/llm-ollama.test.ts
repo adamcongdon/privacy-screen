@@ -35,7 +35,7 @@ describe('ollama judge runtime', () => {
     const chat = o.calls.at(-1)!;
     expect(chat.url).toBe('http://127.0.0.1:11434/v1/chat/completions');
     expect(chat.body.model).toBe('glimmer:30b');
-    expect(chat.body.reasoning_effort).toBe('none');
+    expect(chat.body.reasoning_effort).toBe('low');
     expect((chat.body.response_format as { type: string }).type).toBe('json_schema');
   });
 

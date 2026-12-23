@@ -519,10 +519,10 @@ function isLlmRuntime(v: unknown): v is LlmRuntime {
   return v === 'llama-server' || v === 'ollama';
 }
 
-/** Time for a cold multi-gigabyte load, and tokens for a full list of findings. */
+/** Time for a cold multi-gigabyte load, and tokens for reasoning plus a full list of findings. */
 const OLLAMA_JUDGE_DEFAULTS = {
   endpoint: OLLAMA_DEFAULT_ENDPOINT,
-  max_tokens: 1024,
+  max_tokens: 2048,
   timeout_ms: 120_000,
 };
 

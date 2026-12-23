@@ -95,8 +95,9 @@ export class LlamaServerClient implements LlmClient {
       max_tokens: req.maxTokens,
       temperature: 0,
       frequency_penalty: 0.3,
-      // Reasoning off: thinking tokens would eat the budget before the JSON starts.
-      ...(this.model ? { model: this.model, reasoning_effort: 'none' } : {}),
+      // Low, not off: with reasoning off, a 30B model returned an empty list for
+      // an Arabic name and a vendor token that it finds every time on low.
+      ...(this.model ? { model: this.model, reasoning_effort: 'low' } : {}),
     };
 
     // JDG-06: wire JUDGE_SCHEMA as strict json_schema for structural enforcement at llama decode time.

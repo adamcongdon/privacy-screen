@@ -163,7 +163,7 @@ llm_validate:
   # otherwise the server lazy-starts its own llama-server subprocess on a
   # random loopback port. If set, MUST be 127.0.0.1/localhost.
   endpoint: ~
-  # Hard cap on judge response tokens. Leave out for ollama (default 1024).
+  # Hard cap on judge response tokens. Leave out for ollama (default 2048).
   max_tokens: 256
   # Per-call wall-clock budget on the server side (ms). Leave out for ollama
   # (default 120000: a large model needs time to load).
