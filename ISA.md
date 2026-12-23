@@ -251,6 +251,14 @@ Why: on a public repo the README is the product's promise. A dead link there rea
 - 2026-12-23 (ERR-20261223-140519-2027): Privacy wording in the UI now changes over the LAN, where the browser and the host both hold real values, so "never leave this machine" would be false.
 - 2026-12-23 (ERR-20261223-140519-2027; ISC-56 to ISC-59): The max-effort review of the first commit found 15 problems; 14 are fixed here. Bun's development mode answered `/bun:info` before the gate, so the LAN listener turns it off. The first judge queue had no limit, dropped sent text as if it were a draft, and kept running after the judge was switched off; it now puts the page first, keeps the newest 20 hook runs and reads the config when a run starts. A model counts as local only when Ollama names its weights format. Requests to loopback skip any HTTP proxy, in the server and the hook. Not fixed here: an ignored judge finding comes back on the next run (ERR-20261223-143016-8e49); it predates this change and concerns the review queue, not LAN mode or the model. The `[::1]` refusal and the ten-file limit also predate it.
 
+## Status
+
+acceptance: pass 2026-12-23 desktop width, fresh reviewer against the service on the MacBook; captures 01 to 06 are kept outside this public repo
+
+- Phone width failed: sign-in works, the Scrub page does not. The app has only ever been laid out for desktop.
+- "Safe to send" does not wait for the judge or for open review items. This was so before LAN mode and is not changed here (ERR-20261223-144248-c5fc).
+- The code review of 4a19df2..278af6d stays recorded as blocked. The principal answered "y" to its waiver, but the tool did not register the answer.
+
 ## Learning
 
 - **conjectured:** all 42 local test failures came from one cause, URL-encoded paths (`%20`) in spawned subprocesses.
