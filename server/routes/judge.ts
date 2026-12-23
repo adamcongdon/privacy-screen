@@ -125,10 +125,12 @@ judgeRoute.post('/', async (c) => {
   if (validated.sourceEvent === 'web-send' && wasJudgedLately(id)) {
     return c.json({ status: 'already judged' }, 200);
   }
+  // Each open page has its own newest preview; two tabs must not stop each other.
+  const page = typeof body.page === 'string' ? body.page.slice(0, 64) : getClientIp(c);
   enqueueJudgeRun({
     id,
     priority: PRIORITY_BY_SOURCE[validated.sourceEvent] ?? 'hook',
-    replaceKey: validated.sourceEvent === 'web-preview' ? `preview:${getClientIp(c)}` : null,
+    replaceKey: validated.sourceEvent === 'web-preview' ? `preview:${page}` : null,
     run: (signal) => runJudgeAndPersist(validated, tokenMap, signal),
   });
 
@@ -240,7 +242,7 @@ async function runJudgeAndPersist(
     const llmCfg = loadConfig().llm_validate;
     if (!llmCfg.enabled) return false;
     const client = await acquireClient(llmCfg);
-    if (!client) return false;
+    if (!client || signal.aborted) return false;
 
     const result = await runJudge(body.scrubbed, tokenMap, {
       client,
@@ -250,6 +252,7 @@ async function runJudgeAndPersist(
       minConfidence: llmCfg.min_confidence,
       signal,
     });
+    if (signal.aborted) return false;
 
     const vocab = getVocab();
     for (const span of result.spans) {

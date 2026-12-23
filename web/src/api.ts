@@ -8,6 +8,9 @@
 
 import { noteResponse } from './lib/session';
 
+/** Tells this open page apart from other tabs. getRandomValues also works on plain HTTP. */
+const PAGE_ID = [...crypto.getRandomValues(new Uint32Array(2))].join('-');
+
 export type Token = {
   realValue: string;
   token: string;
@@ -575,7 +578,7 @@ export const api = {
     fetch('/api/judge', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ scrubbed, tokenMap, sourceEvent: source }),
+      body: JSON.stringify({ scrubbed, tokenMap, sourceEvent: source, page: PAGE_ID }),
     }).catch(() => { /* best-effort */ });
   },
 };

@@ -138,7 +138,7 @@ export function createLanGate(opts: LanGateOptions): LanGate {
     }
     const res = await opts.app(req, { lan: true, ip });
     // Real values must not stay behind in another device's browser cache.
-    if (pathname.startsWith('/api/')) res.headers.set('cache-control', 'no-store');
+    res.headers.set('cache-control', 'no-store');
     return res;
   };
 }

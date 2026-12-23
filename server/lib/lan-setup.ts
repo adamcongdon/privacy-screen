@@ -40,7 +40,7 @@ export function readPasscodeHash(dir: string = lanDir()): string | null {
 export async function setNewPasscode(dir: string = lanDir()): Promise<string> {
   // 16 characters from 32 symbols (no 0/o, 1/l) = 80 random bits.
   const symbols = 'abcdefghijkmnpqrstuvwxyz23456789';
-  const chars = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => symbols[b % 32]).join('');
+  const chars = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => symbols[b % symbols.length]).join('');
   const passcode = chars.replace(/(.{4})(?=.)/g, '$1-');
   ensurePrivateDir(dir);
   const path = join(dir, 'passcode.hash');
