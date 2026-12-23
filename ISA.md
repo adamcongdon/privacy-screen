@@ -1,10 +1,10 @@
 ---
 project: privacy-screen
 task: "Project ISA — privacy-screen"
-phase: scoping
-progress: 0/62
+phase: climbing
+progress: 20/62
 started: 2026-10-05T00:00:00-04:00
-updated: 2026-12-23T09:20:00-05:00
+updated: 2026-12-23T09:40:00-05:00
 ---
 
 # privacy-screen
@@ -57,7 +57,7 @@ Why: the trust promise. One leak or one unexplained network call breaks the prod
 
 - [ ] ISC-1: `bun test tests/` passes with 0 failures on a checkout whose path contains a space (e.g. `/Volumes/My Drive/...`).
 - [ ] ISC-2: `bun run lint` (tsc --noEmit) exits 0.
-- [ ] ISC-3: The plain-HTTP listener binds `127.0.0.1` only; `PRIVACY_SCREEN_BIND_ANY=1` stops startup with a message pointing at LAN mode.
+- [x] ISC-3: The plain-HTTP listener binds `127.0.0.1` only; `PRIVACY_SCREEN_BIND_ANY=1` stops startup with a message pointing at LAN mode.
 - [ ] ISC-4: Every credential category in the README table produces BLOCK on `/api/scrub`, `/api/files` (text, xlsx, PDF), and the hook. Nothing is tokenized and passed through.
 - [ ] ISC-5: Origin policy rejects cross-origin POSTs and DNS-rebinding Host headers.
 - [ ] ISC-6: Anti: with `update_channel: off` and judge disabled, a full scrub + review session makes zero outbound connections apart from the user-initiated `/api/send`.
@@ -78,11 +78,11 @@ Why: deterministic, explainable detection is the floor everything else stands on
 Why: the main path for anyone who isn't a Claude Code power user.
 
 - [ ] ISC-13: A fresh packaged binary launched with `--open` serves the UI at `127.0.0.1:31338` and `GET /api/health` returns `{ ok, version }`.
-- [ ] ISC-56: Text the user sends is judged even when the next draft follows at once.
-- [ ] ISC-57: Switching the judge off stops the run in progress.
-- [ ] ISC-58: When only one of `cert.pem` and `key.pem` exists, startup stops with that file untouched.
-- [ ] ISC-59: When a LAN session ends, the text being written stays on the page.
-- [ ] ISC-55: An answer whose first words take longer than 10 seconds still arrives.
+- [x] ISC-56: Text the user sends is judged even when the next draft follows at once.
+- [x] ISC-57: Switching the judge off stops the run in progress.
+- [x] ISC-58: When only one of `cert.pem` and `key.pem` exists, startup stops with that file untouched.
+- [x] ISC-59: When a LAN session ends, the text being written stays on the page. (browser check, 2026-12-23)
+- [x] ISC-55: An answer whose first words take longer than 10 seconds still arrives.
 - [ ] ISC-14: Pasted text with PII shows tokenized output in the UI before send, and the payload `/api/send` passes to `claude` contains no raw value from the scrub map.
 - [ ] ISC-25: Antecedent: before send, the UI shows the exact outbound payload with every token visibly marked, so the user can confirm what leaves without reading the raw input.
 - [ ] ISC-26: On a golden set of SE tasks (log triage, health-check summary, config review), answers from the scrubbed input are judged at least as useful as answers from the raw input on ≥90% of cases.
@@ -118,12 +118,12 @@ Why: catches what regex misses without ever being trusted to rewrite output.
 - [ ] ISC-38: Each higher tier beats the tier below it on judge golden-set recall; a tier that doesn't is not offered.
 - [ ] ISC-39: Anti: no model is downloaded or swapped without the user clicking to install it.
 - [ ] ISC-21: Hook stdout is byte-identical whether the judge succeeds, hangs past its abort, or refuses.
-- [ ] ISC-40: With `runtime: ollama` and a `model`, the judge runs on that already-installed Ollama model with no GGUF `model_path`.
-- [ ] ISC-41: Anti: an Ollama cloud model (a `:cloud` or `-cloud` tag) is never sent text, because Ollama forwards it off the machine.
-- [ ] ISC-42: The settings page names the Ollama judge model in use and offers no GGUF download for it.
-- [ ] ISC-43: Background judge runs execute one at a time, and a waiting live-preview run is replaced by a newer preview, so typing never piles up calls on a slow model.
-- [ ] ISC-44: The judge golden set passes on `muse-glimmer:30b-mlx`.
-- [ ] ISC-45: The "judge is analyzing" indicator stays up until the judge finishes, past 60 seconds.
+- [x] ISC-40: With `runtime: ollama` and a `model`, the judge runs on that already-installed Ollama model with no GGUF `model_path`.
+- [x] ISC-41: Anti: an Ollama cloud model (a `:cloud` or `-cloud` tag) is never sent text, because Ollama forwards it off the machine.
+- [x] ISC-42: The settings page names the Ollama judge model in use and offers no GGUF download for it. (browser capture of Settings, 2026-12-23)
+- [x] ISC-43: Background judge runs execute one at a time, and a waiting live-preview run is replaced by a newer preview, so typing never piles up calls on a slow model.
+- [x] ISC-44: The judge golden set passes on `muse-glimmer:30b-mlx`. (6/6 on Ollama 0.40, 2026-12-23)
+- [x] ISC-45: The "judge is analyzing" indicator stays up until the judge finishes, past 60 seconds.
 
 ### F6 · Distribution and update
 Why: a privacy tool nobody can install doesn't protect anybody.
@@ -142,14 +142,14 @@ Why: an answer that reads `{CUSTOMER}` and `{IP_2}` makes the user do the swap i
 ### F9 · LAN mode (opt-in)
 Why: one strong machine with a good local model can serve the owner's other devices, without a tailnet and without handing the real-name dictionary to everyone on the network.
 
-- [ ] ISC-46: Without `PRIVACY_SCREEN_LAN=1` the server opens no socket beyond loopback.
-- [ ] ISC-47: The LAN listener speaks HTTPS only; plain HTTP to its port gets no app response.
-- [ ] ISC-48: With LAN mode on and no passcode set, startup stops with the command that sets one.
-- [ ] ISC-49: Without a signed-in session, a LAN request gets only the sign-in page or a 401, for every path.
-- [ ] ISC-50: Five wrong passcodes from one address within five minutes lock that address out of signing in.
-- [ ] ISC-51: The passcode is stored only as an argon2id hash, in a file only the owner can read.
-- [ ] ISC-52: A LAN request with an unknown host name in `Host`, or a write from another origin, is refused.
-- [ ] ISC-53: Anti: updating the app or downloading a judge model is never possible over the LAN.
+- [x] ISC-46: Without `PRIVACY_SCREEN_LAN=1` the server opens no socket beyond loopback.
+- [x] ISC-47: The LAN listener speaks HTTPS only; plain HTTP to its port gets no app response.
+- [x] ISC-48: With LAN mode on and no passcode set, startup stops with the command that sets one.
+- [x] ISC-49: Without a signed-in session, a LAN request gets only the sign-in page or a 401, for every path.
+- [x] ISC-50: Five wrong passcodes from one address within five minutes lock that address out of signing in.
+- [x] ISC-51: The passcode is stored only as an argon2id hash, in a file only the owner can read.
+- [x] ISC-52: A LAN request with an unknown host name in `Host`, or a write from another origin, is refused.
+- [x] ISC-53: Anti: updating the app or downloading a judge model is never possible over the LAN.
 - [ ] ISC-54: From another machine on the LAN, a browser signs in, scrubs a sample and streams an answer.
 
 ### F7 · Docs truth
@@ -249,7 +249,7 @@ Why: on a public repo the README is the product's promise. A dead link there rea
 - 2026-12-23: Discuss round not run before this change; the owner said "let's build it and host it". The ladder and absence review this older ISA lacks stay owed.
 - 2026-12-23 (ERR-20261223-140519-2027): The judge asks Ollama for low reasoning, not none (ISC-44). With none, the golden set scored 4/6: the Arabic name and the vendor token came back as an empty list 3 times out of 3; with low, both were found 3 out of 3 and the set passed 6/6. Default budget raised from 1024 to 2048 tokens to cover the reasoning. This replaces the "when reasoning_effort is none" setting noted above.
 - 2026-12-23 (ERR-20261223-140519-2027): Privacy wording in the UI now changes over the LAN, where the browser and the host both hold real values, so "never leave this machine" would be false.
-- 2026-12-23 (ERR-20261223-140519-2027; ISC-56 to ISC-59): The max-effort review of the first commit found 15 problems; 14 are fixed here. Bun's development mode answered `/bun:info` before the gate, so the LAN listener turns it off. The first judge queue had no limit, dropped sent text as if it were a draft, and kept running after the judge was switched off; it now puts the page first, keeps the newest 20 hook runs and reads the config when a run starts. A model counts as local only when Ollama names its weights format. Requests to loopback skip any HTTP proxy, in the server and the hook. Not fixed: an ignored judge finding comes back on the next run, which predates this change. The `[::1]` refusal and the ten-file limit also predate it.
+- 2026-12-23 (ERR-20261223-140519-2027; ISC-56 to ISC-59): The max-effort review of the first commit found 15 problems; 14 are fixed here. Bun's development mode answered `/bun:info` before the gate, so the LAN listener turns it off. The first judge queue had no limit, dropped sent text as if it were a draft, and kept running after the judge was switched off; it now puts the page first, keeps the newest 20 hook runs and reads the config when a run starts. A model counts as local only when Ollama names its weights format. Requests to loopback skip any HTTP proxy, in the server and the hook. Not fixed here: an ignored judge finding comes back on the next run (ERR-20261223-143016-8e49); it predates this change and concerns the review queue, not LAN mode or the model. The `[::1]` refusal and the ten-file limit also predate it.
 
 ## Learning
 

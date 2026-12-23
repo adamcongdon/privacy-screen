@@ -24,11 +24,27 @@ notes from merged PRs).
 
 ### Added
 
+- LAN mode: open the app from your other devices over HTTPS after signing in with a passcode. Off by default (`PRIVACY_SCREEN_LAN=1`, `--lan-passcode`).
+- The LLM judge can use a model already installed in Ollama (`llm_validate.runtime: ollama`). Ollama cloud models are refused.
+
 ### Changed
+
+- Background judge checks run one at a time: the page first, uploads next, the Claude Code hook last. Switching the judge off stops the check in progress.
+- The page says when the judge could not check your text.
+
+### Removed
+
+- `PRIVACY_SCREEN_BIND_ANY`. Use LAN mode.
 
 ### Fixed
 
+- Answers that took more than 10 seconds to start were cut off.
+- The "analyzing" notice no longer disappears after 60 seconds while the judge is still working.
+
 ### Security
+
+- `PRIVACY_SCREEN_BIND_ANY=1` served the vocabulary to the whole network without a sign-in; it now stops startup.
+- Requests to the local judge no longer go through a configured HTTP proxy.
 
 ## [v1.0.0] - 2026-07-31
 
