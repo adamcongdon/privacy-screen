@@ -12,8 +12,8 @@
  *   3. Shape-validate the body.
  *   4. If `llm_validate.enabled === false`, return `{status:'disabled'}` without
  *      scheduling work. Cheap, predictable, hook-friendly.
- *   5. Otherwise, return `202 Accepted` immediately and schedule the judge
- *      run via `queueMicrotask`. Failures during the run are logged once and
+ *   5. Otherwise, return `202 Accepted` immediately and queue the judge run
+ *      (one at a time, see ../lib/judge-queue). Failures during the run are logged once and
  *      swallowed — there is no client to surface them to.
  *
  * Test seam: when `PRIVACY_SCREEN_LLM_MOCK === '1'`, the route bypasses
@@ -33,6 +33,7 @@ import { MockLlmClient, type LlmClient } from '../../src/judge/llm-client';
 import { getVocab } from '../lib/vocab-store';
 import { getLlmClient } from '../lib/llm-process';
 import { rateLimited, getClientIp } from '../lib/rate-limit';
+import { enqueueJudgeRun } from '../lib/judge-queue';
 
 /**
  * Inbound POST body for `/api/judge/sync` — the synchronous variant used by
@@ -50,6 +51,8 @@ const BODY_BYTE_LIMIT = 256 * 1024;
 const SCRUBBED_TEXT_LIMIT = 200_000;
 /** Width of the surrounding-context snippet around each suspicious span. */
 const SURROUNDING_WINDOW = 40;
+/** `sourceEvent` the web UI sends for its live preview, as opposed to an upload. */
+const PREVIEW_SOURCE = 'web-preview';
 /** Max spans returned per call (also communicated to the model). */
 const MAX_SPANS = 16;
 
@@ -61,9 +64,6 @@ interface JudgeRequestBody {
 }
 
 export const judgeRoute = new Hono();
-
-let _activeJudgeRequests = 0;
-export function getActiveJudgeRequests(): number { return _activeJudgeRequests; }
 
 judgeRoute.post('/', async (c) => {
   if (rateLimited(getClientIp(c))) {
@@ -115,10 +115,11 @@ judgeRoute.post('/', async (c) => {
     sourceEvent: body.sourceEvent,
   };
 
-  // Schedule the heavy work after we've returned 202.
-  queueMicrotask(() => {
-    void runJudgeAndPersist(validated, tokenMap, cfg.llm_validate);
-  });
+  // Runs after we've returned 202. A newer preview replaces one still waiting.
+  enqueueJudgeRun(
+    () => runJudgeAndPersist(validated, tokenMap, cfg.llm_validate),
+    validated.sourceEvent === PREVIEW_SOURCE ? `${PREVIEW_SOURCE}:${getClientIp(c)}` : null,
+  );
 
   return c.json({ status: 'accepted' }, 202);
 });
@@ -219,7 +220,6 @@ async function runJudgeAndPersist(
   tokenMap: ScrubMap,
   llmCfg: import('../../src/config').LlmValidateConfig,
 ): Promise<void> {
-  _activeJudgeRequests++;
   try {
     const client = await acquireClient(llmCfg);
     if (!client) return;
@@ -259,8 +259,6 @@ async function runJudgeAndPersist(
     process.stderr.write(
       `[privacy-screen] judge.failed: ${errMessage(err)}\n`,
     );
-  } finally {
-    _activeJudgeRequests--;
   }
 }
 

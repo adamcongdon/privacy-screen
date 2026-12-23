@@ -12,8 +12,13 @@ import type { ReactNode } from 'react';
 import { Lock } from 'lucide-react';
 
 /** Exact trust-band copy from the handoff spec. */
-const TRUST_COPY =
+const LOOPBACK_TRUST_COPY =
   'Local-first — real values never leave this machine. Only stable tokens are sent to Claude.';
+/** Over the LAN (the only way the app is served on HTTPS) two machines hold real values. */
+const LAN_TRUST_COPY =
+  'Real values stay between this browser and your own host. Only stable tokens are sent to Claude.';
+const TRUST_COPY =
+  globalThis.location?.protocol === 'https:' ? LAN_TRUST_COPY : LOOPBACK_TRUST_COPY;
 
 export function Shell({
   title,

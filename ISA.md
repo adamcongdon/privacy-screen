@@ -2,9 +2,9 @@
 project: privacy-screen
 task: "Project ISA — privacy-screen"
 phase: scoping
-progress: 0/42
+progress: 0/58
 started: 2026-10-05T00:00:00-04:00
-updated: 2026-10-05T00:00:00-04:00
+updated: 2026-12-23T09:20:00-05:00
 ---
 
 # privacy-screen
@@ -31,12 +31,12 @@ People paste customer names, IPs, hostnames, credentials, and other PII into clo
 
 ## Principles
 
-- **Nothing raw ever leaves the machine.** Every byte that goes to a provider has been scrubbed on-device first. When usability and this rule conflict, the rule wins and usability gets solved another way. A miss is a bug, never a tradeoff.
+- **Nothing raw ever leaves the machine.** Every byte that goes to a provider has been scrubbed on-device first. When usability and this rule conflict, the rule wins and usability gets solved another way. A miss is a bug, never a tradeoff. In opt-in LAN mode "the machine" is the owner's own host plus the browser they signed in with, and the link between the two is encrypted.
 
 ## Constraints
 
 - Runtime is Bun + TypeScript; server on Hono, UI on React + Vite + Tailwind.
-- The server binds loopback only (`127.0.0.1:31338`) and refuses to start otherwise.
+- The plain-HTTP listener binds loopback only (`127.0.0.1:31338`). The one way onto a network is LAN mode (F9): off by default, HTTPS only, behind a passcode.
 - Credentials always BLOCK; they are never tokenized and sent.
 - Raw uploads never touch disk: staged in memory and dropped after the scrubbed copy is produced.
 - The LLM judge is opt-in, local-only, refuses non-loopback endpoints, and can only add to the review queue. It never mutates scrub output.
@@ -57,7 +57,7 @@ Why: the trust promise. One leak or one unexplained network call breaks the prod
 
 - [ ] ISC-1: `bun test tests/` passes with 0 failures on a checkout whose path contains a space (e.g. `/Volumes/My Drive/...`).
 - [ ] ISC-2: `bun run lint` (tsc --noEmit) exits 0.
-- [ ] ISC-3: The server refuses to bind any non-loopback host.
+- [ ] ISC-3: The plain-HTTP listener binds `127.0.0.1` only; `PRIVACY_SCREEN_BIND_ANY=1` stops startup with a message pointing at LAN mode.
 - [ ] ISC-4: Every credential category in the README table produces BLOCK on `/api/scrub`, `/api/files` (text, xlsx, PDF), and the hook. Nothing is tokenized and passed through.
 - [ ] ISC-5: Origin policy rejects cross-origin POSTs and DNS-rebinding Host headers.
 - [ ] ISC-6: Anti: with `update_channel: off` and judge disabled, a full scrub + review session makes zero outbound connections apart from the user-initiated `/api/send`.
@@ -78,6 +78,7 @@ Why: deterministic, explainable detection is the floor everything else stands on
 Why: the main path for anyone who isn't a Claude Code power user.
 
 - [ ] ISC-13: A fresh packaged binary launched with `--open` serves the UI at `127.0.0.1:31338` and `GET /api/health` returns `{ ok, version }`.
+- [ ] ISC-55: An answer whose first words take longer than 10 seconds still arrives.
 - [ ] ISC-14: Pasted text with PII shows tokenized output in the UI before send, and the payload `/api/send` passes to `claude` contains no raw value from the scrub map.
 - [ ] ISC-25: Antecedent: before send, the UI shows the exact outbound payload with every token visibly marked, so the user can confirm what leaves without reading the raw input.
 - [ ] ISC-26: On a golden set of SE tasks (log triage, health-check summary, config review), answers from the scrubbed input are judged at least as useful as answers from the raw input on ≥90% of cases.
@@ -113,6 +114,12 @@ Why: catches what regex misses without ever being trusted to rewrite output.
 - [ ] ISC-38: Each higher tier beats the tier below it on judge golden-set recall; a tier that doesn't is not offered.
 - [ ] ISC-39: Anti: no model is downloaded or swapped without the user clicking to install it.
 - [ ] ISC-21: Hook stdout is byte-identical whether the judge succeeds, hangs past its abort, or refuses.
+- [ ] ISC-40: With `runtime: ollama` and a `model`, the judge runs on that already-installed Ollama model with no GGUF `model_path`.
+- [ ] ISC-41: Anti: an Ollama cloud model (a `:cloud` or `-cloud` tag) is never sent text, because Ollama forwards it off the machine.
+- [ ] ISC-42: The settings page names the Ollama judge model in use and offers no GGUF download for it.
+- [ ] ISC-43: Background judge runs execute one at a time, and a waiting live-preview run is replaced by a newer preview, so typing never piles up calls on a slow model.
+- [ ] ISC-44: The judge golden set passes on `muse-glimmer:30b-mlx`.
+- [ ] ISC-45: The "judge is analyzing" indicator stays up until the judge finishes, past 60 seconds.
 
 ### F6 · Distribution and update
 Why: a privacy tool nobody can install doesn't protect anybody.
@@ -127,6 +134,19 @@ Why: an answer that reads `{CUSTOMER}` and `{IP_2}` makes the user do the swap i
 - [ ] ISC-28: The user can switch the answer between the real-value and tokenized views.
 - [ ] ISC-29: Anti: a follow-up turn never sends rehydrated values to the provider; the next payload is re-scrubbed and contains no raw value from the scrub map.
 - [ ] ISC-30: A token the model invented or mangled (not in the scrub map) is left visibly as-is, never guessed.
+
+### F9 · LAN mode (opt-in)
+Why: one strong machine with a good local model can serve the owner's other devices, without a tailnet and without handing the real-name dictionary to everyone on the network.
+
+- [ ] ISC-46: Without `PRIVACY_SCREEN_LAN=1` the server opens no socket beyond loopback.
+- [ ] ISC-47: The LAN listener speaks HTTPS only; plain HTTP to its port gets no app response.
+- [ ] ISC-48: With LAN mode on and no passcode set, startup stops with the command that sets one.
+- [ ] ISC-49: Without a signed-in session, a LAN request gets only the sign-in page or a 401, for every path.
+- [ ] ISC-50: Five wrong passcodes from one address within five minutes lock that address out of signing in.
+- [ ] ISC-51: The passcode is stored only as an argon2id hash, in a file only the owner can read.
+- [ ] ISC-52: A LAN request with an unknown host name in `Host`, or a write from another origin, is refused.
+- [ ] ISC-53: Anti: updating the app or downloading a judge model is never possible over the LAN.
+- [ ] ISC-54: From another machine on the LAN, a browser signs in, scrubs a sample and streams an answer.
 
 ### F7 · Docs truth
 Why: on a public repo the README is the product's promise. A dead link there reads as an abandoned project.
@@ -143,7 +163,7 @@ Why: on a public repo the README is the product's promise. A dead link there rea
 |-----|------|-------|-----------|------|------------|
 | ISC-1 | bash | `bun test tests/` from a checkout path with a space | 0 fail | bun | tests/ |
 | ISC-2 | bash | `bun run lint` | exit 0 | tsc | tsconfig.json |
-| ISC-3 | bun-test | start server with non-loopback HOST | refuses | bun | server/server.ts |
+| ISC-3 | bun-test | start server with `PRIVACY_SCREEN_BIND_ANY=1` | non-zero exit, names LAN mode | `bun test tests/lan-mode.test.ts` | tests/lan-mode.test.ts |
 | ISC-4 | bun-test | credential fixtures through scrub, files, hook | BLOCK on all | bun | tests/no-residual-pii.test.ts |
 | ISC-5 | bun-test | origin-policy suite | pass | bun | tests/origin-policy.test.ts |
 | ISC-6 | bash | scrub session under a network monitor (lsof / Little Snitch log) | 0 outbound | lsof | server/ |
@@ -179,6 +199,22 @@ Why: on a public repo the README is the product's promise. A dead link there rea
 | ISC-21 | bun-test | judge handoff suite | byte-identical stdout | bun | tests/hook-judge-handoff.test.ts |
 | ISC-22 | bash | `gh release view` assets + sha256 compare to manifest | all match | gh | .github/workflows/release.yml |
 | ISC-23 | bun-test | bad-sha apply | refused, binary unchanged | bun | tests/update-install-fetch.test.ts |
+| ISC-40 | bun-test | ollama runtime, no model_path → client sends `model` | request carries model + JSON schema | `bun test tests/llm-ollama.test.ts` | tests/llm-ollama.test.ts |
+| ISC-41 | bun-test | cloud tag through config and client | refused, 0 fetches | `bun test tests/llm-ollama.test.ts` | tests/llm-ollama.test.ts |
+| ISC-42 | screenshot | settings page with ollama runtime | model named, no Install button | Interceptor | web/src/components/flow/SettingsPage.tsx |
+| ISC-43 | bun-test | three previews and two uploads against a held client | 1 at a time; stale preview dropped; uploads kept | `bun test tests/judge-queue.test.ts` | tests/judge-queue.test.ts |
+| ISC-44 | bash | six multilingual, address, credential and control cases | 6/6 | `LLM_TESTS=1 LLM_JUDGE_ENDPOINT=http://127.0.0.1:11434 LLM_JUDGE_MODEL=muse-glimmer:30b-mlx bun test tests/judge-golden.test.ts` | tests/judge-golden.test.ts |
+| ISC-45 | bun-test | poller with activeRequests > 0 for 90 s, then a dead server | stays up, then clears | `bun test tests/judge-poller.test.ts` | tests/judge-poller.test.ts |
+| ISC-46 | bun-test | start server without the flag, connect on a LAN address | refused | `bun test tests/lan-mode.test.ts` | tests/lan-mode.test.ts |
+| ISC-47 | bun-test | plain HTTP to the LAN port | no app response | `bun test tests/lan-mode.test.ts` | tests/lan-mode.test.ts |
+| ISC-48 | bun-test | LAN flag on, no passcode file | non-zero exit, message | `bun test tests/lan-mode.test.ts` | tests/lan-mode.test.ts |
+| ISC-49 | bun-test | every app route and static path without a cookie | 401 or sign-in page, no app bytes | `bun test tests/lan-gate.test.ts` | tests/lan-gate.test.ts |
+| ISC-50 | bun-test | six sign-ins from one address | sixth is 429 even with the right passcode | `bun test tests/lan-gate.test.ts` | tests/lan-gate.test.ts |
+| ISC-51 | bun-test | stored file after set | argon2id hash, mode 0600, no passcode text | `bun test tests/lan-gate.test.ts` | tests/lan-gate.test.ts |
+| ISC-52 | bun-test | foreign Host and foreign Origin | 403 | `bun test tests/lan-gate.test.ts` | tests/lan-gate.test.ts |
+| ISC-53 | bun-test | signed-in POST to update and install routes | 403 | `bun test tests/lan-gate.test.ts` | tests/lan-gate.test.ts |
+| ISC-54 | screenshot | browser on a second machine against the hosted app | signed in, scrubbed, answered | Interceptor | server/lib/lan-gate.ts |
+| ISC-55 | bun-test | stand-in `claude` silent for 12 s, through `/api/send` | answer text received | `bun test tests/lan-mode.test.ts` | tests/lan-mode.test.ts |
 | ISC-24 | bash | extract README relative links, `test -e` each | 0 missing | bash | README.md |
 
 ## Decisions
@@ -197,6 +233,12 @@ Why: on a public repo the README is the product's promise. A dead link there rea
 - 2026-12-17: No personal access token in the release path (owner's call; PROMOTE_TOKEN was never set, so every beta release since 2026-11-20 failed at publish). Three changes: (1) release.yml publishes with GITHUB_TOKEN and starts readme-sync by workflow_dispatch, which GitHub always allows; (2) the beta manifest moves from an auto-merged PR into the ruleset-protected beta branch to an asset on a rolling `beta-channel` prerelease, and the app maps the old raw-branch URL to it on load (LEGACY_MANIFEST_URLS); (3) promotion is `scripts/promote.ts`, run by the owner, because only an admin may push to main. Found along the way: the update check refused every redirect, but GitHub release-download URLs always 302, so stable update checks never succeeded; it now follows hops only between GitHub release hosts. Transition owed: after the first beta-channel cut, the raw `release-manifest-beta.json` on beta gets one manual update so installed betas without the URL mapping find the new build.
 - 2026-12-17: Miss (mine): the unzipper ^0.12.5 override from the OSV fix (#236) added a run-time `require('@aws-sdk/client-s3')`, and the release build's `bun build --compile` could not resolve it (release run 50157333113, build job). PR CI never compiled, so every PR check passed. Fix: `COMPILE_EXTERNALS` in scripts/build-release.ts keeps it out of the binary (only unzipper's S3 open uses it, which the app never calls), and ci.yml now runs `build-release.ts --check-compile` on every PR. That check is the one that would have caught it.
 - 2026-12-17: CI flake (ISC-8, ISC-1): hook tests on GitHub's Linux runners sometimes hung to bun's 5 s timeout (3 of 5 runs on 12-17, a different test each time; never on macOS, not under bun 1.3.8 locally either, 300-spawn stress: max 59 ms). Every hang went through the same spawn pattern: `proc.stdin.write` + `await proc.stdin.end()`, then stdout read to EOF before stderr. All seven such sites now use `tests/helpers/spawn-with-input.ts`: stdin given as a Blob (input and EOF in one step), stdout and stderr read together, a 4 s kill deadline that names where it stuck, and a log line for any spawn over 1.5 s. Root cause not proven on Linux; judged by repeated CI runs on the PR.
+- 2026-12-23: Owner asked to host the app on his own Mac with its local Muse Glimmer model and reach it over the LAN without a tailnet. Decision: keep loopback exactly as it was and add a second, off-by-default listener (F9) rather than widening the first. HTTPS, because raw text crosses the network and browsers disable the clipboard button on plain-HTTP pages. Passcode, because the app serves the real-value dictionary. Answers still go through the `claude` CLI, which only sees tokens; the local model is the judge (F5).
+- 2026-12-23: `PRIVACY_SCREEN_BIND_ANY` removed (ISC-3 now refuses it). It opened every address over plain HTTP with only a `Host` header check, which any client can fake, so anyone on the network could read the vocabulary. That contradicted ISC-3's own words since the ISA was seeded.
+- 2026-12-23: Proven against the real thing: Ollama 0.40 with `muse-glimmer:30b-mlx` honours strict `json_schema` on `/v1/chat/completions` when `reasoning_effort` is `none`, rejects a request with no `model`, and took 32-50 s for six findings on a 36 GB M3 Pro that was already swapping. Six findings used 255 of the default 256 tokens, so the ollama runtime defaults to 1024 tokens and 120 s. That speed is why ISC-43 and ISC-45 exist: the preview starts a judge run on every pause in typing, and the indicator gave up at 60 s.
+- 2026-12-23: Found while building F9: Bun closes a connection that is silent for 10 s, so an answer that started slowly was cut off, on loopback too. Both listeners now use Bun's maximum of 255 s (ISC-55).
+- 2026-12-23: Routes closed to the LAN (ISC-53) are refused inside the Hono router, because Hono decodes `%xx` in paths: a string match in front of it let `/api/%75pdate/download` through in a probe.
+- 2026-12-23: Discuss round not run before this change; the owner said "let's build it and host it". The ladder and absence review this older ISA lacks stay owed.
 
 ## Learning
 

@@ -14,6 +14,7 @@
 import { existsSync } from 'fs';
 import type { LlmValidateConfig } from '../../src/config';
 import { LlamaServerClient, type LlmClient } from '../../src/judge/llm-client';
+import { checkOllamaModel, OLLAMA_DEFAULT_ENDPOINT } from '../../src/judge/ollama';
 
 /** Minimal subprocess handle. Mirrors the slice of `Bun.spawn` we use. */
 export interface SpawnHandle {
@@ -116,6 +117,8 @@ export function getLlmProcessState(): LlmProcessState {
  * Get a usable `LlmClient` or null. Lazy-starts the subprocess on first call.
  * Returns null when:
  *   - `cfg.enabled` is false (state: disabled)
+ *   - `cfg.runtime` is 'ollama' and the model is missing, unreachable or a cloud
+ *     model (state: failed; checked again on the next call)
  *   - `cfg.model_path` is null (state: disabled, reason: 'model_path_missing')
  *   - model file does not exist (state: failed, reason: 'model_file_missing')
  *   - subprocess failed to come up within 30 s (state: failed)
@@ -128,6 +131,7 @@ export async function getLlmClient(
     state = { kind: 'disabled', reason: 'enabled_false' };
     return null;
   }
+  if (cfg.runtime === 'ollama') return getOllamaClient(cfg);
   if (cfg.model_path === null) {
     state = { kind: 'disabled', reason: 'model_path_missing' };
     return null;
@@ -209,6 +213,27 @@ export async function shutdownLlmProcess(): Promise<void> {
 // ────────────────────────────────────────────────────────────────────────────
 // internals
 // ────────────────────────────────────────────────────────────────────────────
+
+/** Ollama runs and unloads the model itself, so there is no process or idle timer to manage. */
+async function getOllamaClient(cfg: LlmValidateConfig): Promise<LlmClient | null> {
+  const endpoint = cfg.endpoint ?? OLLAMA_DEFAULT_ENDPOINT;
+  if (cfg.model === null) {
+    state = { kind: 'disabled', reason: 'model_missing' };
+    return null;
+  }
+  const check = await checkOllamaModel(endpoint, cfg.model, deps.fetchImpl);
+  if (!check.ok) {
+    state = { kind: 'failed', reason: check.reason };
+    logOnce(
+      `ollama:${check.reason}:${cfg.model}`,
+      `[privacy-screen] Ollama judge model '${cfg.model}' not used: ${check.reason}\n`,
+    );
+    return null;
+  }
+  const client = new LlamaServerClient({ endpoint, model: cfg.model, fetchImpl: deps.fetchImpl });
+  state = { kind: 'ready', client, port: parsePortOrDefault(endpoint), lastUsedAt: deps.now() };
+  return client;
+}
 
 /** Spawn llama-server and poll /health until ready or 30s timeout. */
 async function startSubprocess(modelPath: string): Promise<LlmClient | null> {

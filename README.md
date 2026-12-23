@@ -38,6 +38,30 @@ Prefer the raw binary? The plain `privacy-screen-win32-x64.exe` / `privacy-scree
 
 > Building installers locally: `bun scripts/build-release.ts` produces the binaries and, on Windows with [Inno Setup 6](https://jrsoftware.org/isdl.php) installed, the `setup.exe`. macOS `.dmg`s are built by `installers/macos/package-macos.sh` (run on a Mac). See `installers/` and `.github/workflows/release.yml`.
 
+## Use it from your other devices (LAN mode)
+
+Off by default. The app normally answers only on the machine it runs on. LAN mode adds a second, HTTPS-only address that your other devices can open after signing in with a passcode.
+
+```bash
+bun run web:build
+bun server/server.ts --lan-passcode          # prints a new passcode once; only its hash is kept
+PRIVACY_SCREEN_LAN=1 bun server/server.ts    # https://<this machine's name>:31443
+```
+
+The packaged binary takes the same flag and setting. Run it with `--lan-passcode` first.
+
+- **First visit:** the browser warns about the certificate, because the app made it itself. Compare the SHA-256 fingerprint with the one printed at startup, then continue.
+- **Your own certificate:** put `cert.pem` and `key.pem` in `~/.privacy-screen/lan/`.
+- **New passcode:** run `--lan-passcode` again. Every signed-in browser is signed out at once.
+- **Only at the machine itself:** installing updates and downloading judge models.
+- **What crosses your network:** the raw text you paste and the real values shown back to you, both encrypted.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `PRIVACY_SCREEN_LAN` | off | `1` turns LAN mode on |
+| `PRIVACY_SCREEN_LAN_PORT` | `31443` | HTTPS port |
+| `PRIVACY_SCREEN_LAN_NAMES` | none | Extra host names to answer to, comma-separated |
+
 ## Quick start — Hook
 
 `SAFETY_CHECKLIST.md` (the older one) covers the Claude Code hook flow. Hook is NOT yet registered in your `settings.json` — opt in only after the checklist passes.
@@ -258,6 +282,19 @@ bun run start
 ```
 
 For dry-run + custom destinations + SHA-256 verification, see `bun cli/PrivacyScreen.ts install-judge --help`.
+
+### Use a model you already run in Ollama
+
+Point the judge at any model installed in [Ollama](https://ollama.com) on the same machine:
+
+```yaml
+llm_validate:
+  enabled: true
+  runtime: ollama
+  model: muse-glimmer:30b-mlx
+```
+
+A bigger model finds more but takes longer: about 30–50 seconds a check for a 30B model on a 36 GB M3 Pro. Checks run one at a time in the background, so scrubbing stays instant. Ollama's cloud models are refused, because they would send your text off the machine.
 
 ### What you see at runtime
 

@@ -276,11 +276,13 @@ function JudgeCard(): JSX.Element {
     return () => clearInterval(id);
   }, [judgeStatus?.install.active, refreshJudgeStatus]);
 
+  const ollama = judgeStatus?.config.runtime === 'ollama';
+  const ollamaProblem = judgeStatus?.ollama_problem ?? null;
   const defaultModel = judgeStatus?.available_models[0]?.name ?? 'qwen2.5-1.5b';
-  const modelInstalled = judgeStatus?.model.installed ?? false;
+  const modelInstalled = ollama ? !ollamaProblem : (judgeStatus?.model.installed ?? false);
   const runtimeInstalled = judgeStatus?.runtime.installed ?? false;
   const enabled = judgeStatus?.config.enabled ?? false;
-  const canEnable = modelInstalled && runtimeInstalled;
+  const canEnable = modelInstalled && (ollama || runtimeInstalled);
   const install = judgeStatus?.install;
   const installPct =
     install && install.totalBytes > 0
@@ -304,9 +306,13 @@ function JudgeCard(): JSX.Element {
               <Sparkles size={17} color="var(--acc)" />
             </span>
             <span className="flex flex-col">
-              <span className="text-[13px] font-semibold text-text">{defaultModel}</span>
+              <span className="text-[13px] font-semibold text-text">
+                {ollama ? (judgeStatus?.config.model ?? 'No model set') : defaultModel}
+              </span>
               <span className="text-[11px] text-text-faint">
-                {judgeStatus?.available_models[0]?.description ?? '1.0 GB · Apache-2.0 · 29 languages'}
+                {ollama
+                  ? 'Runs in Ollama on this app’s host'
+                  : (judgeStatus?.available_models[0]?.description ?? '1.0 GB · Apache-2.0 · 29 languages')}
               </span>
             </span>
           </div>
@@ -317,7 +323,7 @@ function JudgeCard(): JSX.Element {
             >
               <Check size={11} color="var(--ok)" aria-hidden="true" /> Installed
             </span>
-          ) : (
+          ) : ollama ? null : (
             <button
               type="button"
               disabled={install?.active}
@@ -360,7 +366,9 @@ function JudgeCard(): JSX.Element {
               'Second-pass review of already-scrubbed text. Runs fully local.'
             ) : (
               <span className="text-danger">
-                {!runtimeInstalled
+                {ollama
+                  ? ollamaProblem
+                  : !runtimeInstalled
                   ? 'llama-server not on PATH — install llama.cpp.'
                   : 'Install the model to enable the judge.'}
               </span>

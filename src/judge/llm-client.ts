@@ -53,6 +53,8 @@ export class MockLlmClient implements LlmClient {
 export interface LlamaServerOptions {
   /** Base URL of the llama-server, e.g. `http://127.0.0.1:8080`. Loopback only. */
   endpoint: string;
+  /** Ollama model name. llama-server serves one model and needs none. */
+  model?: string;
   /** Injectable fetch implementation for tests. Defaults to global `fetch`. */
   fetchImpl?: typeof fetch;
 }
@@ -66,10 +68,12 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
  */
 export class LlamaServerClient implements LlmClient {
   private readonly endpoint: string;
+  private readonly model: string | undefined;
   private readonly fetchImpl: typeof fetch;
 
   constructor(opts: LlamaServerOptions) {
     this.endpoint = opts.endpoint.replace(/\/+$/, '');
+    this.model = opts.model;
     this.fetchImpl = opts.fetchImpl ?? fetch;
   }
 
@@ -78,7 +82,9 @@ export class LlamaServerClient implements LlmClient {
    * response, network failure, or malformed response shape.
    */
   async complete(req: LlmCompletionRequest): Promise<string> {
-    this.assertLoopback(this.endpoint);
+    if (!isLoopbackEndpoint(this.endpoint)) {
+      throw new Error('llm-client: refusing non-loopback endpoint');
+    }
 
     const url = `${this.endpoint}/v1/chat/completions`;
     const base = {
@@ -89,6 +95,8 @@ export class LlamaServerClient implements LlmClient {
       max_tokens: req.maxTokens,
       temperature: 0,
       frequency_penalty: 0.3,
+      // Reasoning off: thinking tokens would eat the budget before the JSON starts.
+      ...(this.model ? { model: this.model, reasoning_effort: 'none' } : {}),
     };
 
     // JDG-06: wire JUDGE_SCHEMA as strict json_schema for structural enforcement at llama decode time.
@@ -135,18 +143,14 @@ export class LlamaServerClient implements LlmClient {
     }
     return content;
   }
+}
 
-  /** Parse host from URL and refuse anything outside the loopback allowlist. */
-  private assertLoopback(endpoint: string): void {
-    let host: string;
-    try {
-      host = new URL(endpoint).hostname;
-    } catch {
-      throw new Error('llm-client: refusing non-loopback endpoint');
-    }
-    if (!LOOPBACK_HOSTS.has(host)) {
-      throw new Error('llm-client: refusing non-loopback endpoint');
-    }
+/** True when `endpoint` parses and points at this machine. */
+export function isLoopbackEndpoint(endpoint: string): boolean {
+  try {
+    return LOOPBACK_HOSTS.has(new URL(endpoint).hostname);
+  } catch {
+    return false;
   }
 }
 

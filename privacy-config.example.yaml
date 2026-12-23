@@ -154,14 +154,19 @@ llm_validate:
   enabled: false
   # Absolute path to the GGUF model file. Set by `install-judge`.
   model_path: ~
-  # Inference runtime. Only `llama-server` is supported in v1.
+  # Inference runtime: `llama-server` (runs the GGUF file above) or `ollama`
+  # (runs `model` below in an Ollama on this machine; cloud models are refused).
   runtime: llama-server
-  # External endpoint URL. ~ = the server lazy-starts its own llama-server
-  # subprocess on a random loopback port. If set, MUST be 127.0.0.1/localhost.
+  # Ollama model name, e.g. muse-glimmer:30b-mlx. Used only by `runtime: ollama`.
+  model: ~
+  # External endpoint URL. ~ = Ollama's default port for `runtime: ollama`;
+  # otherwise the server lazy-starts its own llama-server subprocess on a
+  # random loopback port. If set, MUST be 127.0.0.1/localhost.
   endpoint: ~
-  # Hard cap on judge response tokens.
+  # Hard cap on judge response tokens. Leave out for ollama (default 1024).
   max_tokens: 256
-  # Per-call wall-clock budget on the server side (ms).
+  # Per-call wall-clock budget on the server side (ms). Leave out for ollama
+  # (default 120000: a large model needs time to load).
   timeout_ms: 2500
   # Spans below this confidence are dropped before reaching the review queue.
   min_confidence: 0.6

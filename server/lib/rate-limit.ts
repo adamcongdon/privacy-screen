@@ -1,3 +1,5 @@
+import { lanEnv } from './lan-gate';
+
 const RL_WINDOW_MS = 10_000;
 export const RL_MAX = 10;
 const RL_MAX_IPS = 1024;
@@ -22,12 +24,16 @@ export const GLOBAL_BUCKET_KEY = '__global__';
  *  - When `TRUST_XFF=1` (a real reverse proxy sits in front) and an
  *    `x-forwarded-for` header is present, isolate per forwarded client
  *    address so distinct clients get independent buckets.
+ *  - In LAN mode, isolate per caller address, which the LAN gate reads from the
+ *    socket.
  *  - Otherwise — the default loopback deployment — use a single documented
  *    global bucket (`GLOBAL_BUCKET_KEY`). This is an honest global
  *    token-bucket, not per-client isolation, because loopback has no proxy
  *    and Bun.serve does not surface a socket address through Hono context.
  */
 export function getClientIp(c: { req: { header: (k: string) => string | undefined }; env: unknown }): string {
+  const lan = lanEnv(c);
+  if (lan) return lan.ip;
   if (TRUST_XFF) {
     const xff = c.req.header('x-forwarded-for');
     if (xff) return String(xff).split(',')[0].trim();

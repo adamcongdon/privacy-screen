@@ -12,12 +12,15 @@
  *   3. LLM_TESTS=1 LLM_JUDGE_ENDPOINT=http://127.0.0.1:8080 bun test \
  *        tests/judge-golden.test.ts
  *
+ * Against an Ollama model instead: set LLM_JUDGE_ENDPOINT=http://127.0.0.1:11434
+ * and LLM_JUDGE_MODEL=<name>.
+ *
  * Tolerant by design: the judge is a model, not arithmetic. Each test
  * asserts the *category* of the finding (person / address / etc.) but
  * not the exact reason text, and accepts a min-confidence floor rather
  * than a tight value.
  */
-import { describe, test, expect } from 'bun:test';
+import { describe, test, expect, setDefaultTimeout } from 'bun:test';
 
 import { LlamaServerClient } from '../src/judge/llm-client';
 import { ScrubMap } from '../src/scrub-map';
@@ -26,13 +29,17 @@ import { runJudge, type SuspiciousSpan } from '../src/judge/judge';
 const LLM_TESTS = process.env.LLM_TESTS === '1';
 const ENDPOINT = process.env.LLM_JUDGE_ENDPOINT ?? 'http://127.0.0.1:8080';
 
+const MODEL = process.env.LLM_JUDGE_MODEL;
+if (LLM_TESTS) setDefaultTimeout(150_000);
+
 const conditional = LLM_TESTS ? test : test.skip;
 
 function newJudgeOpts(): Parameters<typeof runJudge>[2] {
   return {
-    client: new LlamaServerClient({ endpoint: ENDPOINT }),
-    timeoutMs: 30_000, // generous for slow Macs / cold model
-    maxTokens: 256,
+    client: new LlamaServerClient({ endpoint: ENDPOINT, model: MODEL }),
+    // Generous for slow Macs and a cold model; a large Ollama model gets its runtime defaults.
+    timeoutMs: MODEL ? 120_000 : 30_000,
+    maxTokens: MODEL ? 1024 : 256,
     maxSpans: 16,
     minConfidence: 0.4, // lower floor than production — we want to see what the model emits
   };

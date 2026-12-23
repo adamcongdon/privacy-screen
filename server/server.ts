@@ -1,8 +1,12 @@
 /**
  * PrivacyScreen App — local-first server.
  *
- * Listens on 127.0.0.1:31338 only. Hard-coded loopback bind; refuses to start
- * if PRIVACY_SCREEN_BIND_ANY=1 is not explicitly set (and even then warns).
+ * Listens on 127.0.0.1:31338 only; the loopback bind is hard-coded. The one way
+ * onto a network is LAN mode (PRIVACY_SCREEN_LAN=1): a second listener that is
+ * HTTPS-only and sits behind a passcode. See ./lib/lan-gate.
+ *
+ *   --open           open the browser once the server is up
+ *   --lan-passcode   make a new LAN passcode, print it once, and exit
  *
  * Routes:
  *   GET  /                 — serves built web/dist (or a stub during dev)
@@ -55,16 +59,44 @@ import { embeddedAssets } from './web-assets.generated';
 import { openBrowser } from './lib/open-browser';
 import { isAllowedOrigin, MUTATING_METHODS } from './lib/origin-policy';
 import { apiBodyLimit } from './lib/api-body-limit';
+import { createLanGate, lanEnv, refuseWritesOverLan } from './lib/lan-gate';
+import {
+  LAN_DEFAULT_PORT,
+  lanHostNames,
+  loadCertificate,
+  readPasscodeHash,
+  setNewPasscode,
+} from './lib/lan-setup';
 
 const PORT = Number(process.env.PRIVACY_SCREEN_PORT ?? 31338);
-const HOST = process.env.PRIVACY_SCREEN_BIND_ANY === '1' ? '0.0.0.0' : '127.0.0.1';
+const HOST = '127.0.0.1';
+const LAN = process.env.PRIVACY_SCREEN_LAN === '1';
+const LAN_PORT = Number(process.env.PRIVACY_SCREEN_LAN_PORT ?? LAN_DEFAULT_PORT);
+/** Bun drops a connection that is silent for 10 s by default, which cuts off an
+ *  answer whose first words take longer than that. 255 is Bun's maximum. */
+const IDLE_TIMEOUT_S = 255;
 
-if (HOST !== '127.0.0.1') {
-  process.stderr.write(
-    `[privacy-screen] ⚠️  Binding to ${HOST}. This exposes the app to the network. ` +
-      `Vocab is reachable from any machine on this network. ` +
-      `Unset PRIVACY_SCREEN_BIND_ANY=1 unless you know what you're doing.\n`,
+if (process.argv.includes('--lan-passcode')) {
+  process.stdout.write(
+    `LAN passcode: ${await setNewPasscode()}\n` +
+      `Shown once. Browsers signed in with an older passcode are signed out.\n`,
   );
+  process.exit(0);
+}
+
+if (process.env.PRIVACY_SCREEN_BIND_ANY === '1') {
+  process.stderr.write(
+    '[privacy-screen] PRIVACY_SCREEN_BIND_ANY was removed: it served your real-value vocabulary ' +
+      'to the whole network without a sign-in. Use LAN mode instead: PRIVACY_SCREEN_LAN=1.\n',
+  );
+  process.exit(1);
+}
+
+if (LAN && !readPasscodeHash()) {
+  process.stderr.write(
+    '[privacy-screen] LAN mode needs a passcode. Run this program once with --lan-passcode, then start it again.\n',
+  );
+  process.exit(1);
 }
 
 // Hard gate: claude CLI is required. Refuse to start without it.
@@ -104,7 +136,9 @@ const allowOrigin = (origin: string): boolean => isAllowedOrigin(origin, originP
 // SRV-06 / #79: enforce body size on all /api/* (1MB JSON / 5MB multipart).
 app.use('/api/*', apiBodyLimit());
 
+// LAN requests carry another Host and Origin; the LAN gate has checked both.
 app.use('/api/*', async (c, next) => {
+  if (lanEnv(c)) return next();
   const host = c.req.header('host');
   if (host && !HOST_ALLOWLIST.has(host)) {
     return c.json({ error: 'forbidden host' }, 403);
@@ -121,7 +155,7 @@ app.use('/api/*', async (c, next) => {
 // Origin we don't trust. Same-origin requests and tooling that sends no Origin
 // (curl, process-internal app.fetch) are unaffected.
 app.use('/api/*', async (c, next) => {
-  if (MUTATING_METHODS.has(c.req.method)) {
+  if (!lanEnv(c) && MUTATING_METHODS.has(c.req.method)) {
     const origin = c.req.header('origin');
     if (origin && !allowOrigin(origin)) {
       return c.json({ error: 'cross-origin request forbidden' }, 403);
@@ -142,6 +176,9 @@ app.use(
     credentials: false,
   }),
 );
+
+app.use('/api/update/*', refuseWritesOverLan);
+app.use('/api/judge-control/install', refuseWritesOverLan);
 
 app.get('/api/health', (c) => c.json({ ok: true, version: pkg.version }));
 
@@ -207,8 +244,34 @@ if (webMode === 'embedded') {
 const server = Bun.serve({
   hostname: HOST,
   port: PORT,
+  idleTimeout: IDLE_TIMEOUT_S,
   fetch: app.fetch,
 });
+
+const lanServer = LAN ? startLanListener() : null;
+
+function startLanListener(): ReturnType<typeof Bun.serve> {
+  const hostNames = lanHostNames();
+  const { cert, key, fingerprint } = loadCertificate(hostNames);
+  const gate = createLanGate({
+    app: (req, env) => app.fetch(req, env),
+    hostNames,
+    passcodeHash: () => readPasscodeHash(),
+    verify: (passcode, hash) => Bun.password.verify(passcode, hash),
+  });
+  const lan = Bun.serve({
+    hostname: '0.0.0.0',
+    port: LAN_PORT,
+    idleTimeout: IDLE_TIMEOUT_S,
+    tls: { cert, key },
+    fetch: (req, srv) => gate(req, srv.requestIP(req)?.address ?? 'unknown'),
+  });
+  process.stdout.write(
+    [...hostNames].map((n) => `LAN (passcode):     https://${n}:${lan.port}\n`).join('') +
+      `  certificate SHA-256: ${fingerprint}\n`,
+  );
+  return lan;
+}
 
 const appUrl = `http://${server.hostname}:${server.port}`;
 const webUiStatus =
@@ -243,5 +306,10 @@ if (process.argv.includes('--open') || process.env.PRIVACY_SCREEN_OPEN === '1') 
 }
 
 // SRV-07 / #80: shared lifecycle — signals + /api/update/apply both use requestShutdown().
-registerServer(server);
+registerServer({
+  stop: (closeActive) => {
+    void server.stop(closeActive);
+    void lanServer?.stop(closeActive);
+  },
+});
 installSignalHandlers();

@@ -31,8 +31,14 @@ curl -s --max-time 2 http://<your-LAN-IP>:31338/api/health || echo "good: not re
 #   good: not reachable
 ```
 
-If the LAN IP curl succeeds, abort and inspect `PRIVACY_SCREEN_BIND_ANY` — the
-server must bind 127.0.0.1 only.
+If the LAN IP curl succeeds, abort: port 31338 must answer on 127.0.0.1 only.
+
+With LAN mode on, also confirm the network address asks for the passcode:
+
+```bash
+curl -sk -o /dev/null -w "%{http_code}\n" https://<your-LAN-IP>:31443/api/vocab
+#   401
+```
 
 ## 3. Live scrub spot-check via API
 

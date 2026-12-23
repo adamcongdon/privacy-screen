@@ -32,7 +32,7 @@ const cfg: PrivacyConfig = {
     'https://raw.githubusercontent.com/adamcongdon/privacy-screen/main/release-manifest.json',
   feedback_relay_url: 'https://privacy-screen-feedback.example.workers.dev',
   llm_validate: {
-    enabled: false, model_path: null, runtime: 'llama-server', endpoint: null,
+    enabled: false, model_path: null, runtime: 'llama-server', model: null, endpoint: null,
     max_tokens: 256, timeout_ms: 2500, min_confidence: 0.6,
   },
   hook: { auto_approve_clean: false, block_pii_in_tool_output: false },

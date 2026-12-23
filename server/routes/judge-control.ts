@@ -8,8 +8,8 @@
  * Install runs in the background. The status endpoint reports progress so
  * the SettingsDrawer can poll while a download is in flight.
  *
- * All routes are gated by the existing Host-allowlist middleware in
- * `server.ts`; no additional auth needed because the server is loopback-only.
+ * All routes are gated by the Host-allowlist middleware in `server.ts`; over
+ * the LAN they sit behind the sign-in gate, and `/install` is refused there.
  */
 
 import { Hono } from 'hono';
@@ -18,11 +18,12 @@ import { execSync } from 'child_process';
 import { homedir } from 'os';
 import { join } from 'path';
 
-import { loadConfig } from '../../src/config';
+import { loadConfig, type LlmValidateConfig } from '../../src/config';
 import { patchLlmValidate } from '../lib/config-writer';
 import { getLlmProcessState } from '../lib/llm-process';
 import { MODELS } from '../../cli/install-judge';
-import { getActiveJudgeRequests } from './judge';
+import { getActiveJudgeRequests } from '../lib/judge-queue';
+import { checkOllamaModel, OLLAMA_DEFAULT_ENDPOINT, type OllamaModelCheck } from '../../src/judge/ollama';
 
 export const judgeControlRoute = new Hono();
 
@@ -77,7 +78,22 @@ function modelStatus(modelPath: string | null): {
   }
 }
 
-judgeControlRoute.get('/status', (c) => {
+/** Why the configured Ollama model can't be used, in words for the settings page. */
+const OLLAMA_PROBLEMS: Record<Extract<OllamaModelCheck, { ok: false }>['reason'] | 'model_missing', string> = {
+  model_missing: 'Set llm_validate.model to an installed Ollama model.',
+  endpoint_not_loopback: 'The Ollama endpoint must be on this machine.',
+  cloud_model: 'This is an Ollama cloud model. It would send text off this machine.',
+  ollama_unreachable: 'Ollama is not answering. Start it, then try again.',
+  model_not_installed: 'This model is not installed in Ollama.',
+};
+
+async function ollamaProblem(cfg: LlmValidateConfig): Promise<string | null> {
+  if (cfg.model === null) return OLLAMA_PROBLEMS.model_missing;
+  const check = await checkOllamaModel(cfg.endpoint ?? OLLAMA_DEFAULT_ENDPOINT, cfg.model);
+  return check.ok ? null : OLLAMA_PROBLEMS[check.reason];
+}
+
+judgeControlRoute.get('/status', async (c) => {
   const cfg = loadConfig().llm_validate;
   const runtimePath = whichLlamaServer();
   const model = modelStatus(cfg.model_path);
@@ -89,6 +105,7 @@ judgeControlRoute.get('/status', (c) => {
       model_path: cfg.model_path,
       endpoint: cfg.endpoint,
       runtime: cfg.runtime,
+      model: cfg.model,
       max_tokens: cfg.max_tokens,
       timeout_ms: cfg.timeout_ms,
       min_confidence: cfg.min_confidence,
@@ -98,6 +115,8 @@ judgeControlRoute.get('/status', (c) => {
       path: runtimePath,
     },
     model,
+    // null when Ollama isn't the runtime, or when it is and the model is ready.
+    ollama_problem: cfg.runtime === 'ollama' ? await ollamaProblem(cfg) : null,
     available_models: Object.entries(MODELS).map(([name, entry]) => ({
       name,
       url: entry.url,
@@ -119,7 +138,10 @@ judgeControlRoute.post('/enable', async (c) => {
   // letting llm-process.ts trip its 'model_file_missing' failure path.
   if (body.enabled) {
     const cfg = loadConfig().llm_validate;
-    if (!cfg.model_path || !existsSync(cfg.model_path)) {
+    if (cfg.runtime === 'ollama') {
+      const problem = await ollamaProblem(cfg);
+      if (problem) return c.json({ error: `cannot enable: ${problem}` }, 409);
+    } else if (!cfg.model_path || !existsSync(cfg.model_path)) {
       return c.json(
         {
           error:

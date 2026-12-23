@@ -31,6 +31,7 @@ import {
   type XlsxSheetInspection,
   type XlsxCommitOverrides,
 } from './api';
+import { createJudgePoller } from './lib/judgePoller';
 
 export type FileChip = {
   id: string;
@@ -459,7 +460,6 @@ type State = {
 // resets without becoming part of the React-reactive surface.
 let activeAbort: AbortController | null = null;
 let toastCounter = 1;
-let judgePollerRef: ReturnType<typeof setInterval> | null = null;
 let updatePollerRef: ReturnType<typeof setInterval> | null = null;
 let versionPollerRef: ReturnType<typeof setInterval> | null = null;
 const MIN_JUDGE_PAYLOAD = 24;
@@ -490,33 +490,22 @@ function fileChipFromUploaded(u: UploadedFile, id: string): FileChip {
 }
 
 export const useStore = create<State>((set, get) => {
-  // Start polling /api/judge-control/status every 2s until activeRequests drops
-  // to 0. Only one poller runs at a time. Clears isJudging and refreshes the
-  // review queue when the judge finishes.
-  const startJudgePoller = () => {
-    if (judgePollerRef !== null) return;
-    const stopPoller = () => {
-      clearInterval(judgePollerRef!);
-      judgePollerRef = null;
+  // Watch background judge runs; clear isJudging and refresh the review queue
+  // when the last one finishes.
+  const startJudgePoller = createJudgePoller<JudgeStatus>({
+    status: () => judgeApi.status(),
+    onStatus: (status) => {
+      // Only update the store if activeRequests changed, to avoid spurious re-renders.
+      if (status.activeRequests !== get().judgeStatus?.activeRequests) {
+        set({ judgeStatus: status });
+      }
+    },
+    onFinished: () => {
       set({ isJudging: false });
-    };
-    let polls = 0;
-    judgePollerRef = setInterval(() => {
-      polls++;
-      // 30 polls × 2 s = 60 s max — prevents stuck indicator if server crashes.
-      if (polls > 30) { stopPoller(); return; }
-      void judgeApi.status().then((status) => {
-        // Only update store if activeRequests changed — avoids spurious re-renders.
-        if (status.activeRequests !== get().judgeStatus?.activeRequests) {
-          set({ judgeStatus: status });
-        }
-        if (status.activeRequests === 0) {
-          stopPoller();
-          void get().refreshReview();
-        }
-      }).catch(() => { /* ignore poll failures */ });
-    }, 2000);
-  };
+      void get().refreshReview();
+    },
+    onServerGone: () => set({ isJudging: false }),
+  });
 
   // Poll /api/update/status while a download is active. Stops when active goes false
   // or after a safety cap. Refreshes the versionInfo too so the UI can react.
@@ -747,7 +736,7 @@ export const useStore = create<State>((set, get) => {
           (c) => !c.error && !c.hasCredentials && c.scrubbed && c.scrubbed.length >= MIN_JUDGE_PAYLOAD,
         );
         for (const chip of judgeChips) {
-          api.judgePost(chip.scrubbed!, chip.tokens ?? []);
+          api.judgePost(chip.scrubbed!, chip.tokens ?? [], 'web-upload');
         }
         if (judgeChips.length > 0) {
           set({ isJudging: true });
@@ -887,7 +876,7 @@ export const useStore = create<State>((set, get) => {
         tokenUnion: mergeTokenUnion(s.tokenUnion, r.tokens),
       }));
       if (!opts?.skipJudge && r.scrubbed.length >= MIN_JUDGE_PAYLOAD) {
-        api.judgePost(r.scrubbed, r.tokens);
+        api.judgePost(r.scrubbed, r.tokens, 'web-preview');
         set({ isJudging: true });
         startJudgePoller();
       }

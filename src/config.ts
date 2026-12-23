@@ -23,6 +23,8 @@ import {
   type XlsxConfig,
 } from './xlsx-types';
 
+import { OLLAMA_DEFAULT_ENDPOINT } from './judge/ollama';
+
 // Re-export so existing consumers can `import type { XlsxConfig } from './config'`.
 export type { ColumnPatternRule, XlsxConfig, PatternName } from './xlsx-types';
 
@@ -75,13 +77,14 @@ export function recommendedManifestUrlForChannel(
 }
 
 /**
- * LLM secondary-validation runtime. Only `llama-server` is supported in v1
- * (llama.cpp's HTTP server). The judge is opt-in and runs out-of-band — the
+ * LLM secondary-validation runtime: `llama-server` (llama.cpp, started by this
+ * app from a GGUF file) or `ollama` (a model already installed in a running
+ * Ollama; see src/judge/ollama.ts). The judge is opt-in and runs out-of-band — the
  * regex+vocab scrubber remains the safety-critical synchronous gate.
  *
  * See `Plans/LLM_RESEARCH.md` and `SAFETY_CHECKLIST.md`.
  */
-export type LlmRuntime = 'llama-server';
+export type LlmRuntime = 'llama-server' | 'ollama';
 
 /**
  * Hook-side knobs:
@@ -109,11 +112,14 @@ export interface LlmValidateConfig {
   enabled: boolean;
   /** Absolute path to the GGUF model file. null = not installed. */
   model_path: string | null;
-  /** Inference runtime. Only `llama-server` is supported in v1. */
+  /** Inference runtime. */
   runtime: LlmRuntime;
+  /** Ollama model name, e.g. `muse-glimmer:30b-mlx`. Used only by `runtime: ollama`. */
+  model: string | null;
   /**
-   * External endpoint URL. null = the server lazy-starts its own llama-server
-   * subprocess on a random loopback port. If set, MUST resolve to 127.0.0.1
+   * External endpoint URL. null = Ollama's default port for `runtime: ollama`;
+   * otherwise the server lazy-starts its own llama-server subprocess on a
+   * random loopback port. If set, MUST resolve to 127.0.0.1
    * or localhost — the hook refuses to POST to non-loopback hosts.
    */
   endpoint: string | null;
@@ -236,6 +242,7 @@ const DEFAULTS: PrivacyConfig = {
     enabled: false,
     model_path: null,
     runtime: 'llama-server',
+    model: null,
     endpoint: null,
     max_tokens: 256,
     timeout_ms: 2500,
@@ -509,8 +516,15 @@ function safeHttpsUrl(
 }
 
 function isLlmRuntime(v: unknown): v is LlmRuntime {
-  return v === 'llama-server';
+  return v === 'llama-server' || v === 'ollama';
 }
+
+/** Time for a cold multi-gigabyte load, and tokens for a full list of findings. */
+const OLLAMA_JUDGE_DEFAULTS = {
+  endpoint: OLLAMA_DEFAULT_ENDPOINT,
+  max_tokens: 1024,
+  timeout_ms: 120_000,
+};
 
 function mergeLlmValidate(
   base: LlmValidateConfig,
@@ -518,13 +532,17 @@ function mergeLlmValidate(
 ): LlmValidateConfig {
   if (!override || typeof override !== 'object') return base;
   const o = override as Record<string, unknown>;
+  const runtime = isLlmRuntime(o.runtime) ? o.runtime : base.runtime;
+  // Ollama models are typically 10-20x larger than the bundled judge model.
+  if (runtime === 'ollama') base = { ...base, ...OLLAMA_JUDGE_DEFAULTS };
   return {
     enabled: typeof o.enabled === 'boolean' ? o.enabled : base.enabled,
     model_path:
       typeof o.model_path === 'string' && o.model_path.length > 0
         ? o.model_path
         : base.model_path,
-    runtime: isLlmRuntime(o.runtime) ? o.runtime : base.runtime,
+    runtime,
+    model: typeof o.model === 'string' && o.model.length > 0 ? o.model : base.model,
     endpoint:
       typeof o.endpoint === 'string' && o.endpoint.length > 0
         ? o.endpoint

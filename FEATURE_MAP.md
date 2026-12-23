@@ -18,5 +18,6 @@ Agent navigation. Loopback 127.0.0.1:31338. Credentials BLOCK. Judge loopback-on
 | Review queue | #review ; /api/review ; /api/patterns | |
 | Vocab | /api/vocab | |
 | Settings / judge | #settings ; /api/settings ; /api/judge-control | |
+| LAN mode | PRIVACY_SCREEN_LAN=1 ; https :31443 ; /lan/sign-in | off by default; passcode; server/lib/lan-gate.ts |
 
-**Hard constraints:** loopback bind, credential BLOCK, 1MB JSON / 5MB multipart caps, judge refuses non-loopback.
+**Hard constraints:** loopback bind (LAN mode is a separate HTTPS + passcode listener), credential BLOCK, 1MB JSON / 5MB multipart caps, judge refuses non-loopback.

@@ -211,6 +211,8 @@ async function json<T>(res: Response): Promise<T> {
     }
   }
   if (!res.ok) {
+    // Only the LAN gate answers 401: the session ended, so show its sign-in page.
+    if (res.status === 401) globalThis.location?.reload();
     const msg =
       (parsed && typeof parsed === 'object' && 'error' in parsed
         ? String((parsed as { error: unknown }).error)
@@ -562,7 +564,9 @@ export const api = {
 
   // Fire-and-forget: sends scrubbed text to the LLM judge for secondary PII
   // validation. Never awaited — the judge is out-of-band and best-effort.
-  judgePost(scrubbed: string, tokens: Token[]): void {
+  // The server drops a waiting 'web-preview' run when a newer one arrives;
+  // 'web-upload' runs are always kept.
+  judgePost(scrubbed: string, tokens: Token[], source: 'web-preview' | 'web-upload'): void {
     const tokenMap = {
       v: 1,
       entries: tokens.map((t) => ({ token: t.token, real: t.realValue })),
@@ -570,7 +574,7 @@ export const api = {
     fetch('/api/judge', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ scrubbed, tokenMap, sourceEvent: 'web-scrub' }),
+      body: JSON.stringify({ scrubbed, tokenMap, sourceEvent: source }),
     }).catch(() => { /* best-effort */ });
   },
 };
@@ -597,12 +601,15 @@ export type JudgeStatus = {
     model_path: string | null;
     endpoint: string | null;
     runtime: string;
+    model: string | null;
     max_tokens: number;
     timeout_ms: number;
     min_confidence: number;
   };
   runtime: { installed: boolean; path: string | null };
   model: { installed: boolean; path: string | null; bytes: number | null };
+  /** Why the configured Ollama model can't be used; null when it can, or when Ollama isn't the runtime. */
+  ollama_problem: string | null;
   available_models: Array<{
     name: string;
     url: string;

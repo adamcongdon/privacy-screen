@@ -33,6 +33,7 @@ const baseCfg: PrivacyConfig = {
     enabled: false,
     model_path: null,
     runtime: 'llama-server',
+    model: null,
     endpoint: null,
     max_tokens: 256,
     timeout_ms: 2500,
