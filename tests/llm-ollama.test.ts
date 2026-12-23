@@ -1,6 +1,6 @@
 /** Ollama as a judge runtime (ISA ISC-40, ISC-41). */
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { loadConfig, type LlmValidateConfig } from '../src/config';
@@ -83,6 +83,12 @@ describe('ollama judge runtime', () => {
       expect(loadConfig(path).llm_validate).toMatchObject({
         runtime: 'ollama', model: 'glimmer:30b', endpoint: 'http://127.0.0.1:11434', timeout_ms: 120_000, max_tokens: 700,
       });
+      // Switching the shipped example over to Ollama must not keep llama-server's limits.
+      const example = readFileSync(new URL('../privacy-config.example.yaml', import.meta.url), 'utf-8');
+      writeFileSync(path, example.replace('runtime: llama-server', 'runtime: ollama'));
+      expect(loadConfig(path).llm_validate).toMatchObject({ runtime: 'ollama', timeout_ms: 120_000, max_tokens: 2048 });
+      writeFileSync(path, example);
+      expect(loadConfig(path).llm_validate).toMatchObject({ timeout_ms: 2500, max_tokens: 256 });
       writeFileSync(path, 'llm_validate:\n  enabled: true\n');
       expect(loadConfig(path).llm_validate).toMatchObject({ runtime: 'llama-server', endpoint: null, timeout_ms: 2500, max_tokens: 256 });
     } finally {
